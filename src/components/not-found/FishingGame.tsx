@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, type RefObject } from "react";
 import { drawFish, mouthOf, spawnFish, type Fish, type FishKind } from "./fish";
 
 type Props = {
@@ -8,6 +8,10 @@ type Props = {
   onCatch: (kind: FishKind) => string;
   /** A fish got away (struck too early or too late). */
   onMiss: () => void;
+  /** Overlay at the top of the window; the water line sits just below it. */
+  skyRef: RefObject<HTMLElement | null>;
+  /** Overlay at the bottom; fish and the hook stay above it. */
+  floorRef: RefObject<HTMLElement | null>;
 };
 
 type Float = { x: number; y: number; text: string; color: string; life: number };
@@ -23,7 +27,7 @@ function clamp(v: number, min: number, max: number) {
 
 // The pond: a canvas game loop. Fish carry site links; hover the hook over a
 // fish's mouth, wait for it to nibble, then strike inside the short bite window.
-export function FishingGame({ onCast, onCatch, onMiss }: Props) {
+export function FishingGame({ onCast, onCatch, onMiss, skyRef, floorRef }: Props) {
   const wrapRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const callbacks = useRef({ onCast, onCatch, onMiss });
@@ -44,7 +48,9 @@ export function FishingGame({ onCast, onCatch, onMiss }: Props) {
     let w = 0;
     let h = 0;
     let started = false;
-    const waterTop = () => h * 0.22;
+    let surface = 0;
+    let floor = 0;
+    const waterTop = () => surface;
     const wave = (x: number, t: number) => (reduce ? 0 : Math.sin(x * 0.02 + t * 0.0015) * 3);
 
     const hook = { x: 0, y: 0, tx: 0, ty: 0 };
@@ -59,7 +65,7 @@ export function FishingGame({ onCast, onCatch, onMiss }: Props) {
 
     const clampTarget = () => {
       hook.tx = clamp(hook.tx, 10, w - 10);
-      hook.ty = clamp(hook.ty, waterTop() + 16, h - 12);
+      hook.ty = clamp(hook.ty, waterTop() + 16, floor - 12);
     };
 
     const resize = () => {
@@ -70,13 +76,18 @@ export function FishingGame({ onCast, onCatch, onMiss }: Props) {
       canvas.width = Math.round(w * dpr);
       canvas.height = Math.round(h * dpr);
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      // Water starts just under the headline and fish keep clear of the bottom bar.
+      const sky = skyRef.current?.getBoundingClientRect();
+      const bar = floorRef.current?.getBoundingClientRect();
+      surface = clamp((sky ? sky.bottom - rect.top : 0) + 28, h * 0.2, h * 0.6);
+      floor = clamp((bar ? bar.top - rect.top : h) - 8, Math.min(h, surface + 120), h);
       if (!started) {
         started = true;
         hook.x = hook.tx = rodX = w / 2;
-        hook.y = hook.ty = waterTop() + (h - waterTop()) * 0.3;
+        hook.y = hook.ty = waterTop() + (floor - waterTop()) * 0.3;
         // Stock the pond so it isn't empty on arrival.
         for (let i = 0; i < 4; i++) {
-          const f = spawnFish(w, waterTop(), h, speedScale);
+          const f = spawnFish(w, waterTop(), floor, speedScale);
           f.x = w * (0.15 + Math.random() * 0.7);
           fish.push(f);
         }
@@ -85,6 +96,8 @@ export function FishingGame({ onCast, onCatch, onMiss }: Props) {
     };
     const observer = new ResizeObserver(resize);
     observer.observe(wrap);
+    if (skyRef.current) observer.observe(skyRef.current);
+    if (floorRef.current) observer.observe(floorRef.current);
     resize();
 
     const targetCount = () => Math.round(clamp(w / 140, 4, 8));
@@ -130,7 +143,7 @@ export function FishingGame({ onCast, onCatch, onMiss }: Props) {
 
       const active = fish.filter((f) => f.state !== "flee" && f.state !== "reeled").length;
       if (active < targetCount() && t - lastSpawn > 650) {
-        fish.push(spawnFish(w, wt, h, speedScale));
+        fish.push(spawnFish(w, wt, floor, speedScale));
         lastSpawn = t;
       }
 
@@ -388,7 +401,7 @@ export function FishingGame({ onCast, onCatch, onMiss }: Props) {
       canvas.removeEventListener("keydown", onKeyDown);
       document.removeEventListener("visibilitychange", onVisibility);
     };
-  }, []);
+  }, [skyRef, floorRef]);
 
   return (
     <div ref={wrapRef} className="absolute inset-0">
@@ -396,7 +409,7 @@ export function FishingGame({ onCast, onCatch, onMiss }: Props) {
         ref={canvasRef}
         tabIndex={0}
         aria-label="Fishing pond. Move the pointer or use the arrow keys to aim the hook. When the bobber dips and an exclamation mark appears, click, tap, or press Space to reel the fish in. Each fish is a link to a page on this site."
-        className="block h-full w-full cursor-crosshair touch-none outline-none"
+        className="block h-full w-full cursor-crosshair touch-none outline-none focus-visible:outline-2 focus-visible:-outline-offset-4 focus-visible:outline-[#86A397]"
       />
     </div>
   );

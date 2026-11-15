@@ -101,6 +101,8 @@ export function NotFoundPage() {
   const bestRef = useRef(0);
   const comboRef = useRef(0);
   const caughtRef = useRef<string[]>([]);
+  const skyRef = useRef<HTMLElement>(null);
+  const floorRef = useRef<HTMLElement>(null);
 
   const setPhase = useCallback((p: Phase) => {
     phaseRef.current = p;
@@ -214,18 +216,33 @@ export function NotFoundPage() {
 
   return (
     <div
-      className="relative min-h-svh overflow-hidden text-foreground"
+      className="relative h-svh overflow-hidden text-foreground"
       style={{ background: "#FAFAF9" }}
     >
       <AuroraBackground />
 
-      <main className="relative z-10 mx-auto flex w-full max-w-6xl flex-col gap-6 px-4 py-10 md:px-10 md:py-14">
-        <header className="flex flex-col gap-6 md:flex-row md:items-end md:justify-between">
+      {/* The pond fills the whole window; everything else floats over it. */}
+      <div className="fixed inset-0 z-[1]">
+        <FishingGame
+          onCast={onCast}
+          onCatch={onCatch}
+          onMiss={onMiss}
+          skyRef={skyRef}
+          floorRef={floorRef}
+        />
+      </div>
+
+      {/* Overlays let pointer events fall through to the pond, except on controls. */}
+      <main className="pointer-events-none relative z-10 flex h-svh flex-col justify-between">
+        <header
+          ref={skyRef}
+          className="mx-auto flex w-full max-w-6xl flex-col gap-4 px-4 pt-6 md:flex-row md:items-end md:justify-between md:px-10 md:pt-10"
+        >
           <div>
             <p
               className="hero-rise font-bold tracking-tight"
               style={{
-                fontSize: "clamp(3.5rem, 9vw, 7rem)",
+                fontSize: "clamp(3rem, 8vw, 6rem)",
                 lineHeight: 0.95,
                 letterSpacing: "-0.04em",
                 color: "#86A397",
@@ -234,9 +251,9 @@ export function NotFoundPage() {
               404
             </p>
             <h1
-              className="hero-rise mt-2 font-bold tracking-tight text-balance"
+              className="hero-rise mt-1 font-bold tracking-tight text-balance"
               style={{
-                fontSize: "clamp(2rem, 4.5vw, 3.5rem)",
+                fontSize: "clamp(1.75rem, 4vw, 3.25rem)",
                 lineHeight: 1.05,
                 letterSpacing: "-0.03em",
                 animationDelay: "0.1s",
@@ -245,7 +262,7 @@ export function NotFoundPage() {
               This page got away.
             </h1>
             <p
-              className="hero-rise mt-3 max-w-xl text-foreground/70 text-balance"
+              className="hero-rise mt-2 max-w-xl text-sm text-foreground/70 text-balance md:text-base"
               style={{ animationDelay: "0.2s" }}
             >
               The link you followed doesn't lead anywhere, but the pond is stocked. Every fish is a
@@ -264,7 +281,12 @@ export function NotFoundPage() {
               Best <strong className="tabular-nums">{best}</strong>
             </span>
             {phase === "free" ? (
-              <button type="button" onClick={startRound} className={pillClass} style={glass}>
+              <button
+                type="button"
+                onClick={startRound}
+                className={`${pillClass} pointer-events-auto`}
+                style={glass}
+              >
                 Start a round
               </button>
             ) : (
@@ -283,103 +305,108 @@ export function NotFoundPage() {
           </div>
         </header>
 
-        <div
-          className="hero-rise relative h-[min(58svh,520px)] min-h-[340px] overflow-hidden rounded-3xl focus-within:ring-2 focus-within:ring-[#86A397]"
-          style={{ ...glass, background: "rgba(255,255,255,0.35)", animationDelay: "0.35s" }}
+        <footer
+          ref={floorRef}
+          className="mx-auto flex w-full max-w-6xl flex-col gap-2 px-4 pb-4 md:px-10 md:pb-8"
         >
-          <FishingGame onCast={onCast} onCatch={onCatch} onMiss={onMiss} />
-
           {phase === "idle" && (
-            <p className="pointer-events-none absolute inset-x-0 top-4 px-4 text-center text-sm text-foreground/60">
-              Aim with your cursor. When the bobber dips and{" "}
-              <strong className="text-foreground">!</strong> pops up, click to set the hook. 60
-              seconds a round.
+            <p className="text-center text-sm font-medium text-[#FAFAF9] drop-shadow">
+              Aim with your cursor. When the bobber dips and <strong>!</strong> pops up, click to
+              set the hook. 60 seconds a round.
             </p>
           )}
-
-          {phase === "over" && (
-            <div className="absolute inset-0 flex items-center justify-center bg-[#FAFAF9]/40 p-4 backdrop-blur-sm">
-              <div className="w-full max-w-sm rounded-3xl p-6 text-center shadow-lg" style={glass}>
-                <p className="text-sm font-medium text-foreground/60">Time's up</p>
-                <p className="mt-1 text-6xl font-bold tracking-tight tabular-nums">{score}</p>
-                <p className="mt-1 text-sm text-foreground/70">
-                  {newBest ? (
-                    <span className="font-semibold" style={{ color: "#86A397" }}>
-                      New high score!
-                    </span>
-                  ) : (
-                    <>Best: {best}</>
-                  )}
-                </p>
-                <div className="mt-5 flex flex-wrap justify-center gap-2">
-                  <button
-                    type="button"
-                    onClick={startRound}
-                    className="inline-flex items-center gap-2 rounded-full px-5 py-2.5 text-sm font-medium transition-all duration-200 hover:scale-105 active:scale-95"
-                    style={{ background: "#361D2E", color: "#FAFAF9" }}
-                  >
-                    <FishIcon size={16} strokeWidth={1.75} />
-                    Cast again
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setPhase("free")}
-                    className={pillClass}
-                    style={glass}
-                  >
-                    Just fish
-                  </button>
-                </div>
-              </div>
-            </div>
-          )}
-        </div>
-
-        <section aria-labelledby="catch-heading" className="flex flex-col gap-3">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <h2 id="catch-heading" className="text-sm font-medium text-foreground/70">
+          <section
+            aria-labelledby="catch-heading"
+            className="pointer-events-auto flex items-center gap-3 rounded-2xl p-2 pl-4"
+            style={glass}
+          >
+            <h2 id="catch-heading" className="shrink-0 text-sm font-medium text-foreground/70">
               Your catch{" "}
               <span className="tabular-nums text-foreground/50">
                 {caughtFish.length}/{LINK_FISH.length}
               </span>
             </h2>
-            <Link to="/" className={pillClass} style={glass}>
+            <div className="min-w-0 flex-1 overflow-x-auto">
+              {caughtFish.length > 0 ? (
+                <ul className="flex w-max gap-2 py-0.5">
+                  {caughtFish.map((f) => (
+                    <li key={f.id}>
+                      <CatchLink fish={f} />
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                <p className="truncate text-sm text-foreground/50">
+                  Nothing in the bucket yet. Links you reel in land here.
+                </p>
+              )}
+            </div>
+            <Link
+              to="/"
+              className="inline-flex shrink-0 items-center gap-2 rounded-full px-4 py-2 text-sm font-medium transition-all duration-200 hover:scale-105 active:scale-95"
+              style={{ background: "#361D2E", color: "#FAFAF9" }}
+            >
               <ArrowLeft size={16} strokeWidth={1.75} />
-              Back home
+              <span className="hidden sm:inline">Back home</span>
+              <span className="sm:hidden">Home</span>
             </Link>
-          </div>
-          {caughtFish.length > 0 ? (
-            <ul className="flex flex-wrap gap-2">
-              {caughtFish.map((f) => (
-                <li key={f.id}>
-                  <CatchLink fish={f} />
-                </li>
-              ))}
-            </ul>
-          ) : (
-            <p className="text-sm text-foreground/50">
-              Nothing in the bucket yet. Links you reel in land here.
-            </p>
-          )}
-        </section>
-
-        {/* Screen-reader users get every link directly; the pond is a bonus, not a gate. */}
-        <nav aria-label="Site pages" className="sr-only">
-          <ul>
-            {LINK_FISH.map((f) => (
-              <li key={f.id}>
-                <CatchLink fish={f} />
-              </li>
-            ))}
-          </ul>
-        </nav>
-        <p aria-live="polite" className="sr-only">
-          {announcement}
-        </p>
+          </section>
+        </footer>
       </main>
 
+      {phase === "over" && (
+        <div className="fixed inset-0 z-20 flex items-center justify-center bg-[#FAFAF9]/30 p-4 backdrop-blur-sm">
+          <div className="w-full max-w-sm rounded-3xl p-6 text-center shadow-lg" style={glass}>
+            <p className="text-sm font-medium text-foreground/60">Time's up</p>
+            <p className="mt-1 text-6xl font-bold tracking-tight tabular-nums">{score}</p>
+            <p className="mt-1 text-sm text-foreground/70">
+              {newBest ? (
+                <span className="font-semibold" style={{ color: "#86A397" }}>
+                  New high score!
+                </span>
+              ) : (
+                <>Best: {best}</>
+              )}
+            </p>
+            <div className="mt-5 flex flex-wrap justify-center gap-2">
+              <button
+                type="button"
+                onClick={startRound}
+                className="inline-flex items-center gap-2 rounded-full px-5 py-2.5 text-sm font-medium transition-all duration-200 hover:scale-105 active:scale-95"
+                style={{ background: "#361D2E", color: "#FAFAF9" }}
+              >
+                <FishIcon size={16} strokeWidth={1.75} />
+                Cast again
+              </button>
+              <button
+                type="button"
+                onClick={() => setPhase("free")}
+                className={pillClass}
+                style={glass}
+              >
+                Just fish
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Screen-reader users get every link directly; the pond is a bonus, not a gate. */}
+      <nav aria-label="Site pages" className="sr-only">
+        <ul>
+          {LINK_FISH.map((f) => (
+            <li key={f.id}>
+              <CatchLink fish={f} />
+            </li>
+          ))}
+        </ul>
+      </nav>
+      <p aria-live="polite" className="sr-only">
+        {announcement}
+      </p>
+
       <EasterEgg />
-      <Toaster position="bottom-right" />
+      <Toaster position="top-center" />
     </div>
   );
 }
