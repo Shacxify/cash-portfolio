@@ -1,5 +1,10 @@
 # bikex-bot
 
+> **Status: off.** The cron schedule in `wrangler.jsonc` is empty, so the bot
+> makes no scheduled posts. Manual runs at `/run` still work with `RUN_KEY`.
+> To turn it back on, restore `"crons": ["0 17,18 * * 1-5"]` and run
+> `npx wrangler deploy -c bot/wrangler.jsonc`.
+
 Scheduled Cloudflare Worker that reads the [BikeX board](https://cashjohnson.net/bikex)
 and posts reminders and announcements to Discord through channel webhooks.
 It posts at 10am Pacific. The cron fires at 17:00 and 18:00 UTC on weekdays

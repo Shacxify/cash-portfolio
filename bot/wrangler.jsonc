@@ -4,9 +4,12 @@
   "main": "worker.js",
   "compatibility_date": "2025-09-24",
   "triggers": {
-    // 17:00 and 18:00 UTC on weekdays. Only the one that is 10am in Los
-    // Angeles acts (17:00 in PDT, 18:00 in PST), so the posts stay at 10am
-    // Pacific across daylight saving.
-    "crons": ["0 17,18 * * 1-5"]
+    // Switched off: no scheduled posts. A deploy with an empty list removes
+    // the live cron triggers, so redeploying this config keeps the bot off.
+    // To turn it back on, restore the schedule below and redeploy:
+    //   "crons": ["0 17,18 * * 1-5"]
+    // (17:00 and 18:00 UTC on weekdays; only the run that lands on 10am in
+    // Los Angeles acts, so posts stay at 10am Pacific across daylight saving.)
+    "crons": []
   }
 }
