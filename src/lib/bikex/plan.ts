@@ -8,7 +8,7 @@ export const TIME_ZONE = "America/Los_Angeles";
 
 export const BOARD_URL = "https://cashjohnson.net/bikex";
 
-export const TERM = { start: "2026-09-14", end: "2026-12-11", weeks: 13 } as const;
+export const TERM = { start: "2026-09-14", end: "2026-12-04", weeks: 12 } as const;
 
 export const PM_NAME = "Cash Johnson";
 
@@ -46,8 +46,10 @@ export const MILESTONES: Milestone[] = [
     gate: true,
   },
   { date: "2026-11-20", note: "Sponsor call 5: pilot results and staff feedback" },
-  { date: "2026-12-04", note: "Sponsor call 6: final presentation and project plan v2" },
-  { date: "2026-12-11", note: "Turnover: SOPs handed in, sponsor feedback review" },
+  {
+    date: "2026-12-04",
+    note: "Sponsor call 6: Sprint 6 review; turnover to SVBE: SOPs handed in, sponsor feedback review (moved up from Dec 11)",
+  },
 ];
 
 /** WBS numbers on the critical path — late here is late for the whole project. */

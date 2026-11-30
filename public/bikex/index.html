@@ -629,8 +629,8 @@ const COLORS = {"Cash Johnson":"#0E7C86","Alexander Ching":"#C2410C","Andrew Par
 // dates render live from the Sheet; this block is the plan itself: phase
 // windows, milestones, approval gates, dependencies, and the critical path.
 const PLAN = {
-  term: { start:"2026-09-14", end:"2026-12-11", weeks:13 },
-  baseline: { v:"v1.0", d:"set Sep 20, 2026" },
+  term: { start:"2026-09-14", end:"2026-12-04", weeks:12 },
+  baseline: { v:"v1.1", d:"re-planned Nov 30, 2026 (v1.0 set Sep 20)" },
   roles: {
     "Cash Johnson":"PM, sponsor comms",
     "Alexander Ching":"Lead: Acknowledgements",
@@ -639,13 +639,13 @@ const PLAN = {
     "Brandon Le":"Lead: Outgoing donations"
   },
   groups: [
-    {wbs:"1.0",name:"Project Management",weeks:"All term",start:"2026-09-14",end:"2026-12-11",color:"#0E7C86",lead:"Cash Johnson"},
+    {wbs:"1.0",name:"Project Management",weeks:"All term",start:"2026-09-14",end:"2026-12-04",color:"#0E7C86",lead:"Cash Johnson"},
     {wbs:"2.0",name:"Discovery & Training",weeks:"Weeks 1-2",start:"2026-09-14",end:"2026-10-02",color:"#4F6BED",lead:"Cash Johnson"},
     {wbs:"3.0",name:"Acknowledgements",weeks:"Weeks 3-5",start:"2026-09-28",end:"2026-10-16",color:"#E0663A",lead:"Alexander Ching"},
     {wbs:"4.0",name:"In-Kind Intake",weeks:"Weeks 6-8",start:"2026-10-19",end:"2026-11-06",color:"#8B5CF6",lead:"Andrew Paran"},
     {wbs:"5.0",name:"Outgoing Donations",weeks:"Weeks 6-8",start:"2026-10-19",end:"2026-11-06",color:"#2A9D8F",lead:"Brandon Le"},
     {wbs:"6.0",name:"Pilot & Refinement",weeks:"Weeks 9-12",start:"2026-11-09",end:"2026-12-04",color:"#D4A017",lead:"Alexander Ching"},
-    {wbs:"7.0",name:"Documentation & Handoff",weeks:"Final weeks",start:"2026-11-30",end:"2026-12-11",color:"#C04E7A",lead:"Brandon Le"}
+    {wbs:"7.0",name:"Documentation & Handoff",weeks:"Week 12",start:"2026-11-30",end:"2026-12-04",color:"#C04E7A",lead:"Brandon Le"}
   ],
   cp: {"2.3":1,"2.4":1,"2.9":1,"3.1":1,"3.2":1,"3.6":1,"3.7":1,"3.8":1,"6.1":1,"6.2":1,"6.3":1,"6.4":1,"7.1":1,"7.2":1,"7.4":1},
   dep: {"1.6":"2.4-2.6","1.9":"2.9","2.4":"2.3","2.5":"2.3","2.6":"2.3","2.9":"2.4-2.6","3.1":"2.9","3.2":"3.1","3.6":"3.2-3.5","3.7":"3.6 approved","3.8":"3.7","4.1":"2.9","4.3":"4.2","4.4":"4.3","5.1":"2.9","5.4":"5.2-5.3","6.1":"3.8","6.2":"6.1","6.4":"6.3","7.1":"6.4","7.2":"6.4","7.4":"7.1-7.3"},
@@ -661,7 +661,7 @@ const PLAN = {
     {d:"2026-10-30",n:"Sponsor call 3; project plan v1 submitted"},
     {d:"2026-11-18",n:"AI demo presentation to class (moved back by Prof. Sridar)"},
     {d:"2026-11-20",n:"Sponsor call 4: in-kind and outgoing feasibility memos; pilot results and staff feedback",gate:1},
-    {d:"2026-12-11",n:"Sponsor call 5: final presentation and project plan v2; turnover: SOPs handed in, sponsor feedback review"}
+    {d:"2026-12-04",n:"Sponsor call 5: Sprint 6 review; turnover to SVBE: SOPs handed in, sponsor feedback review (moved up from Dec 11)"}
   ]
 };
 const SKEY = {"Not started":"todo","Working on it":"working","Waiting":"waiting","Stuck":"stuck","Done":"done"};
@@ -1410,7 +1410,7 @@ function ganttView(){
       '<li><b>Live production system.</b> DonorView and the deposit sheets are live, so every build task is gated on a Friday call. Proposals land the Tuesday before, not the morning of.</li>'+
       '<li><b>Zero in-kind records in DV.</b> 98 constituents are tagged In-Kind Donor, none has an in-kind gift record. 4.0 designs for a process that generates no data today.</li>'+
       '<li><b>GiveButter is in the stack</b> and absent from Kelly\'s plan. Until we know what it syncs and whether it thanks donors itself, 3.1 is incomplete.</li>'+
-      '<li><b>Thanksgiving week</b> (Nov 23-29) overlaps pilot refinement. 6.0 holds the term\'s only real slack and it gets spent there.</li>'+
+      '<li><b>Thanksgiving week</b> (Nov 23-29) spent 6.0\'s slack. Re-planned Nov 30: refinement is compressed to Nov 30 to Dec 1, the 6.5 stretch pilot is descoped into the 7.3 recommendation memo, and turnover moves up to Dec 4.</li>'+
       '<li><b>High-level presentation moved to Sep 30</b> by Prof. Sridar, six weeks before the plan assumed, so the deck covers as-is findings and approach, not results. The final presentation date still tracks the F26 greensheet.</li></ul></section>'+
     '<section class="gcard"><h3>How to read it</h3><ul>'+
       '<li>Bars sit on a Monday-start week grid. The hairline down every row is today.</li>'+
