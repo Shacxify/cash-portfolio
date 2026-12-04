@@ -1,13 +1,19 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { AnimatePresence, LayoutGroup, motion } from "framer-motion";
-import { Share2, Shuffle } from "lucide-react";
+import { ListOrdered, Search, Share2, Shuffle } from "lucide-react";
 import { Toaster, toast } from "sonner";
 import { AmbientBackdrop } from "@/components/earth/AmbientBackdrop";
 import { ChannelView } from "@/components/earth/ChannelView";
+import { FocusAmbient, FocusControl } from "@/components/earth/FocusRing";
+import { LineupTray } from "@/components/earth/LineupTray";
+import { QuickJump } from "@/components/earth/QuickJump";
+import { SendToTv } from "@/components/earth/SendToTv";
 import { WindowWall } from "@/components/earth/WindowWall";
 import { streams, type Stream } from "@/data/streams";
+import { useFocusTimer, type FocusPhase } from "@/hooks/use-focus-timer";
 import { useSky } from "@/hooks/use-sky";
+import { chime } from "@/lib/chime";
 import { lineup, setEarthState, useEarthState, type DriftMode } from "@/lib/earth-store";
 import { SKY_LABEL } from "@/lib/sky";
 import { isPlayable, watchUrl } from "@/lib/stream-embed";
@@ -19,9 +25,18 @@ const URL = "https://cashjohnson.net/earth";
 const ALL = "All";
 const DRIFT_MODES: DriftMode[] = [0, 2, 5, 10];
 
+type EarthSearch = { s?: string; tv?: 1; drift?: 2 | 5 | 10 };
+
 export const Route = createFileRoute("/earth")({
-  validateSearch: (search: Record<string, unknown>): { s?: string } =>
-    typeof search.s === "string" && search.s ? { s: search.s } : {},
+  validateSearch: (search: Record<string, unknown>): EarthSearch => {
+    const out: EarthSearch = {};
+    if (typeof search.s === "string" && search.s) out.s = search.s;
+    // TV mode: no controls, larger type. Optional drift interval in minutes.
+    if (search.tv === 1 || search.tv === "1" || search.tv === true) out.tv = 1;
+    const drift = Number(search.drift);
+    if (out.tv && (drift === 2 || drift === 5 || drift === 10)) out.drift = drift;
+    return out;
+  },
   head: () => ({
     meta: [
       { title: `${TITLE} | Cash Johnson` },
@@ -45,7 +60,10 @@ const categories = [ALL, ...Array.from(new Set(streams.map((s) => s.category)))]
 type Env = { host: string; canPreview: boolean; liveThumbs: boolean };
 
 function EarthPage() {
-  const { s: activeSlug } = Route.useSearch();
+  const { s: activeSlug, tv: tvParam, drift: tvDrift } = Route.useSearch();
+  const tv = tvParam === 1;
+  const [lineupOpen, setLineupOpen] = useState(false);
+  const [jumpOpen, setJumpOpen] = useState(false);
   const navigate = useNavigate({ from: "/earth" });
   const [filter, setFilter] = useState(ALL);
   const [hovered, setHovered] = useState<string | null>(null);
@@ -108,7 +126,12 @@ function EarthPage() {
         return;
       }
       setPreview(null);
-      navigate({ search: { s: stream.slug }, resetScroll: false, replace });
+      // Keep TV mode and its drift setting while changing channel.
+      navigate({
+        search: (prev) => ({ ...prev, s: stream.slug }),
+        resetScroll: false,
+        replace,
+      });
     },
     [navigate],
   );
@@ -133,7 +156,69 @@ function EarthPage() {
     [channels, open],
   );
   const setMuted = useCallback((muted: boolean) => setEarthState({ muted }), []);
-  const setDrift = useCallback((drift: DriftMode) => setEarthState({ drift }), []);
+  const setDrift = useCallback(
+    (drift: DriftMode) => {
+      if (tv) {
+        // In TV mode drift lives in the link, so the TV keeps its own setting.
+        navigate({
+          search: (prev) => ({
+            ...prev,
+            drift: drift === 2 || drift === 5 || drift === 10 ? drift : undefined,
+          }),
+          resetScroll: false,
+          replace: true,
+        });
+      } else setEarthState({ drift });
+    },
+    [tv, navigate],
+  );
+
+  // A TV-mode link with no channel opens the last one watched, or the first.
+  useEffect(() => {
+    if (!tv || active || !playable.length) return;
+    open(playable.find((s) => s.slug === prefs.last) ?? playable[0], true);
+  }, [tv, active, playable, prefs.last, open]);
+
+  // Focus timer: a break changes the channel, focus brings the old one back.
+  const home = useRef<string | null>(null);
+  const onPhase = useCallback(
+    (phase: FocusPhase) => {
+      chime(phase === "focus");
+      if (!active) return;
+      if (phase === "break") {
+        home.current = active.slug;
+        surf(1);
+      } else {
+        const back = playable.find((s) => s.slug === home.current);
+        home.current = null;
+        if (back && back !== active) open(back, true);
+      }
+    },
+    [active, surf, playable, open],
+  );
+  const timer = useFocusTimer(prefs.timer.focusMin, prefs.timer.breakMin, onPhase);
+
+  // K opens the quick jump from anywhere on the page.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.metaKey || e.ctrlKey || e.altKey || (e.key !== "k" && e.key !== "K")) return;
+      if ((e.target as HTMLElement | null)?.closest("input, textarea, [contenteditable]")) return;
+      e.preventDefault();
+      setJumpOpen(true);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
+
+  const togglePin = useCallback(
+    (slug: string) =>
+      setEarthState({
+        pinned: prefs.pinned.includes(slug)
+          ? prefs.pinned.filter((p) => p !== slug)
+          : [...prefs.pinned, slug],
+      }),
+    [prefs.pinned],
+  );
 
   const share = useCallback(async (stream?: Stream) => {
     const url = `${window.location.origin}/earth${stream ? `?s=${stream.slug}` : ""}`;
@@ -200,6 +285,23 @@ function EarthPage() {
                 <Share2 className="h-4 w-4" />
                 Share
               </button>
+              <button
+                type="button"
+                onClick={() => setLineupOpen(true)}
+                className="inline-flex h-11 items-center gap-2 rounded-full bg-white/10 px-5 text-sm font-semibold text-white backdrop-blur transition-colors hover:bg-white/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
+              >
+                <ListOrdered className="h-4 w-4" />
+                Lineup
+              </button>
+              <button
+                type="button"
+                onClick={() => setJumpOpen(true)}
+                aria-label="Jump to a channel (K)"
+                title="Jump to a channel (K)"
+                className="inline-flex h-11 w-11 items-center justify-center rounded-full bg-white/10 text-white backdrop-blur transition-colors hover:bg-white/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
+              >
+                <Search className="h-4 w-4" />
+              </button>
               <span className="text-xs text-white/45">
                 {streams.length} windows
                 {sky && ` · Monterey ${sky.time}, ${SKY_LABEL[sky.phase]}`}
@@ -252,7 +354,8 @@ function EarthPage() {
 
           <p className="mt-10 hidden text-xs text-white/40 [@media(hover:hover)]:block">
             In a channel: scroll or use the arrow keys to surf, type a channel number, F for
-            fullscreen, M for sound, D to drift, Esc to come back.
+            fullscreen, M for sound, D to drift, Esc to come back. Press K anywhere to jump to a
+            channel.
           </p>
         </main>
 
@@ -265,9 +368,9 @@ function EarthPage() {
               channelCount={channels.length}
               host={env.host}
               canSurf={surfList.length > 1}
-              tv={false}
+              tv={tv}
               muted={prefs.muted}
-              drift={prefs.drift === "music" ? 0 : prefs.drift}
+              drift={tv ? (tvDrift ?? 0) : prefs.drift === "music" ? 0 : prefs.drift}
               driftModes={DRIFT_MODES}
               onMutedChange={setMuted}
               onDriftChange={setDrift}
@@ -275,10 +378,32 @@ function EarthPage() {
               onJump={jump}
               onClose={close}
               onShare={share}
+              hudExtras={
+                <>
+                  <FocusControl
+                    timer={timer}
+                    settings={prefs.timer}
+                    onSettings={(t) => setEarthState({ timer: t })}
+                  />
+                  <SendToTv stream={active} />
+                </>
+              }
+              ambientExtras={<FocusAmbient timer={timer} tv={tv} />}
             />
           )}
         </AnimatePresence>
       </LayoutGroup>
+
+      <LineupTray
+        open={lineupOpen}
+        onOpenChange={setLineupOpen}
+        channels={channels}
+        pinned={prefs.pinned}
+        onOrder={(order) => setEarthState({ order })}
+        onPin={togglePin}
+        onReset={() => setEarthState({ order: [], pinned: [] })}
+      />
+      <QuickJump open={jumpOpen} onOpenChange={setJumpOpen} channels={channels} onPick={open} />
 
       <Toaster theme="dark" position="bottom-center" />
     </div>

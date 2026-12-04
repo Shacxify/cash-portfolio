@@ -137,6 +137,7 @@ export function ChannelView({
   ambientExtras,
 }: Props) {
   const reduce = useReducedMotion();
+  const rootRef = useRef<HTMLDivElement>(null);
   const closeRef = useRef<HTMLButtonElement>(null);
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const idleTimer = useRef<number | undefined>(undefined);
@@ -167,12 +168,25 @@ export function ChannelView({
     });
   }
 
-  const wake = useCallback(() => {
-    if (tv) return;
-    setHudVisible(true);
-    window.clearTimeout(idleTimer.current);
-    idleTimer.current = window.setTimeout(() => setHudVisible(false), IDLE_MS);
-  }, [tv]);
+  // In TV mode only a tap or click brings the controls up.
+  const wake = useCallback(
+    (tap = false) => {
+      if (tv && !tap) return;
+      setHudVisible(true);
+      window.clearTimeout(idleTimer.current);
+      idleTimer.current = window.setTimeout(() => setHudVisible(false), IDLE_MS);
+    },
+    [tv],
+  );
+
+  // Mouse movement anywhere (including over menus) keeps the controls up.
+  useEffect(() => {
+    const onMove = (e: PointerEvent) => {
+      if (e.pointerType === "mouse") wake();
+    };
+    window.addEventListener("pointermove", onMove);
+    return () => window.removeEventListener("pointermove", onMove);
+  }, [wake]);
 
   const surf = useCallback(
     (step: 1 | -1) => {
@@ -241,8 +255,10 @@ export function ChannelView({
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.metaKey || e.ctrlKey || e.altKey) return;
+      // Keys typed into a menu or dialog opened over the channel are theirs.
       const target = e.target as HTMLElement | null;
-      if (target?.closest("input, textarea, [role=dialog] [cmdk-root], [contenteditable]")) return;
+      if (target && target !== document.body && !rootRef.current?.contains(target)) return;
+      if (target?.closest("input, textarea, [contenteditable]")) return;
       wake();
       if (e.key === "Escape") {
         if (!document.fullscreenElement) onClose();
@@ -311,12 +327,12 @@ export function ChannelView({
     const dy = e.clientY - start.y;
     if (Math.abs(dy) > 60 && Math.abs(dy) > Math.abs(dx)) {
       surf(dy < 0 ? 1 : -1); // swipe up for the next channel
-    } else if (Math.abs(dx) < 10 && Math.abs(dy) < 10 && !tv) {
+    } else if (Math.abs(dx) < 10 && Math.abs(dy) < 10) {
       // A tap toggles the controls.
       if (hudVisible) {
         window.clearTimeout(idleTimer.current);
         setHudVisible(false);
-      } else wake();
+      } else wake(true);
     }
   };
 
@@ -324,6 +340,7 @@ export function ChannelView({
 
   return (
     <motion.div
+      ref={rootRef}
       role="dialog"
       aria-modal="true"
       aria-label={`Channel ${channel}: ${stream.title}`}
@@ -358,9 +375,6 @@ export function ChannelView({
         data-gesture-layer
         className="absolute inset-0 z-10 touch-none"
         onWheel={onWheel}
-        onPointerMove={(e) => {
-          if (e.pointerType === "mouse") wake();
-        }}
         onPointerDown={(e) => {
           pointerStart.current = { x: e.clientX, y: e.clientY };
         }}
