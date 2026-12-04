@@ -9,13 +9,16 @@ import { FocusAmbient, FocusControl } from "@/components/earth/FocusRing";
 import { LineupTray } from "@/components/earth/LineupTray";
 import { QuickJump } from "@/components/earth/QuickJump";
 import { SendToTv } from "@/components/earth/SendToTv";
+import { NowPlaying, SoundtrackPicker } from "@/components/earth/SoundtrackPicker";
 import { WindowWall } from "@/components/earth/WindowWall";
 import { streams, type Stream } from "@/data/streams";
 import { useFocusTimer, type FocusPhase } from "@/hooks/use-focus-timer";
 import { useSky } from "@/hooks/use-sky";
+import { useSpotify } from "@/hooks/use-spotify";
 import { chime } from "@/lib/chime";
 import { lineup, setEarthState, useEarthState, type DriftMode } from "@/lib/earth-store";
 import { SKY_LABEL } from "@/lib/sky";
+import { spotifyBeginLogin, spotifyFinishLogin, spotifyPlay, spotifyVolume } from "@/lib/spotify";
 import { isPlayable, watchUrl } from "@/lib/stream-embed";
 
 const TITLE = "Earth, live";
@@ -25,7 +28,15 @@ const URL = "https://cashjohnson.net/earth";
 const ALL = "All";
 const DRIFT_MODES: DriftMode[] = [0, 2, 5, 10];
 
-type EarthSearch = { s?: string; tv?: 1; drift?: 2 | 5 | 10 };
+type EarthSearch = {
+  s?: string;
+  tv?: 1;
+  drift?: 2 | 5 | 10;
+  /** Spotify sign-in callback. */
+  code?: string;
+  state?: string;
+  error?: string;
+};
 
 export const Route = createFileRoute("/earth")({
   validateSearch: (search: Record<string, unknown>): EarthSearch => {
@@ -35,6 +46,10 @@ export const Route = createFileRoute("/earth")({
     if (search.tv === 1 || search.tv === "1" || search.tv === true) out.tv = 1;
     const drift = Number(search.drift);
     if (out.tv && (drift === 2 || drift === 5 || drift === 10)) out.drift = drift;
+    for (const key of ["code", "state", "error"] as const) {
+      const v = search[key];
+      if (typeof v === "string" || typeof v === "number") out[key] = String(v);
+    }
     return out;
   },
   head: () => ({
@@ -60,7 +75,14 @@ const categories = [ALL, ...Array.from(new Set(streams.map((s) => s.category)))]
 type Env = { host: string; canPreview: boolean; liveThumbs: boolean };
 
 function EarthPage() {
-  const { s: activeSlug, tv: tvParam, drift: tvDrift } = Route.useSearch();
+  const {
+    s: activeSlug,
+    tv: tvParam,
+    drift: tvDrift,
+    code: authCode,
+    state: authState,
+    error: authError,
+  } = Route.useSearch();
   const tv = tvParam === 1;
   const [lineupOpen, setLineupOpen] = useState(false);
   const [jumpOpen, setJumpOpen] = useState(false);
@@ -198,6 +220,89 @@ function EarthPage() {
   );
   const timer = useFocusTimer(prefs.timer.focusMin, prefs.timer.breakMin, onPhase);
 
+  // Spotify: every window can have a soundtrack.
+  const spotify = useSpotify(Boolean(active));
+  const { connected: spotifyOn, markConnected, playback } = spotify;
+  const volume = useRef<number | null>(null);
+  useEffect(() => {
+    // Skip readings taken while we have the volume turned down ourselves.
+    if (playback?.volume == null || ducked.current || Date.now() < settleUntil.current) return;
+    volume.current = playback.volume;
+  }, [playback?.volume]);
+
+  // Finish sign-in when Spotify sends the visitor back with a code.
+  const finishing = useRef(false);
+  useEffect(() => {
+    if ((!authCode && !authError) || finishing.current) return;
+    finishing.current = true;
+    (async () => {
+      let slug: string | null = null;
+      try {
+        if (!authCode || !authState) throw new Error("declined");
+        slug = await spotifyFinishLogin(authCode, authState);
+        markConnected();
+        toast("Spotify connected", {
+          description: "Give a window a soundtrack from its music button.",
+        });
+      } catch {
+        toast("Spotify did not connect", { description: "Nothing changed. You can try again." });
+      }
+      navigate({ search: slug ? { s: slug } : {}, resetScroll: false, replace: true });
+    })();
+  }, [authCode, authState, authError, markConnected, navigate]);
+
+  // Landing on a channel starts its playlist, with a short dip in volume.
+  const soundtrack = active ? (prefs.soundtracks[active.slug] ?? null) : null;
+  const soundtrackUri = spotifyOn ? soundtrack?.uri : undefined;
+  const settleUntil = useRef(0);
+  const contextRef = useRef<string | null>(null);
+  useEffect(() => {
+    contextRef.current = playback?.context ?? null;
+  }, [playback?.context]);
+  useEffect(() => {
+    if (!soundtrackUri || contextRef.current === soundtrackUri) return;
+    settleUntil.current = Date.now() + 12_000;
+    const level = volume.current;
+    (async () => {
+      try {
+        if (level != null) await spotifyVolume(level * 0.3).catch(() => {});
+        await spotifyPlay(soundtrackUri);
+        if (level != null) window.setTimeout(() => spotifyVolume(level).catch(() => {}), 900);
+      } catch {
+        toast("Could not start the soundtrack", {
+          description: "Open Spotify on a device and press play once, then change channel.",
+        });
+      }
+    })();
+  }, [soundtrackUri]);
+
+  // Music dips for a break and comes back for focus.
+  const ducked = useRef(false);
+  const breakNow = timer.running && timer.phase === "break";
+  useEffect(() => {
+    if (!spotifyOn || volume.current == null || breakNow === ducked.current) return;
+    ducked.current = breakNow;
+    spotifyVolume(breakNow ? volume.current * 0.4 : volume.current).catch(() => {});
+  }, [breakNow, spotifyOn]);
+
+  // Drift with the music: change channel when the track changes.
+  const [driftSignal, setDriftSignal] = useState(0);
+  const lastTrack = useRef<string | null>(null);
+  const trackId = playback?.trackId ?? null;
+  const musicDrift = spotifyOn && prefs.drift === "music" && !tv;
+  useEffect(() => {
+    const previous = lastTrack.current;
+    lastTrack.current = trackId;
+    if (!musicDrift || !previous || !trackId || previous === trackId) return;
+    if (Date.now() < settleUntil.current) return; // our own playlist switch
+    setDriftSignal((n) => n + 1);
+  }, [trackId, musicDrift]);
+
+  const driftModes = useMemo<DriftMode[]>(
+    () => (spotifyOn && !tv ? [...DRIFT_MODES, "music"] : DRIFT_MODES),
+    [spotifyOn, tv],
+  );
+
   // K opens the quick jump from anywhere on the page.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -245,7 +350,7 @@ function EarthPage() {
   };
 
   const glowSlug = active?.slug ?? hovered;
-  const glow = streams.find((s) => s.slug === glowSlug)?.accent ?? null;
+  const glow = streams.find((s) => s.slug === glowSlug)?.accent ?? spotify.color;
 
   return (
     <div className="dark relative isolate min-h-screen bg-[#07090c] text-white">
@@ -370,8 +475,9 @@ function EarthPage() {
               canSurf={surfList.length > 1}
               tv={tv}
               muted={prefs.muted}
-              drift={tv ? (tvDrift ?? 0) : prefs.drift === "music" ? 0 : prefs.drift}
-              driftModes={DRIFT_MODES}
+              drift={tv ? (tvDrift ?? 0) : prefs.drift === "music" && !spotifyOn ? 0 : prefs.drift}
+              driftModes={driftModes}
+              driftSignal={driftSignal}
               onMutedChange={setMuted}
               onDriftChange={setDrift}
               onSurf={surf}
@@ -386,9 +492,36 @@ function EarthPage() {
                     onSettings={(t) => setEarthState({ timer: t })}
                   />
                   <SendToTv stream={active} />
+                  {spotify.enabled && (
+                    <SoundtrackPicker
+                      stream={active}
+                      connected={spotifyOn}
+                      soundtrack={soundtrack}
+                      onConnect={() => spotifyBeginLogin(active.slug)}
+                      onDisconnect={spotify.disconnect}
+                      onPick={(pick) => {
+                        const next = { ...prefs.soundtracks };
+                        if (pick) next[active.slug] = pick;
+                        else delete next[active.slug];
+                        setEarthState({ soundtracks: next });
+                      }}
+                    />
+                  )}
                 </>
               }
-              ambientExtras={<FocusAmbient timer={timer} tv={tv} />}
+              ambientExtras={
+                <>
+                  <FocusAmbient timer={timer} tv={tv} />
+                  {playback?.playing && (
+                    <NowPlaying
+                      title={playback.title}
+                      artist={playback.artist}
+                      color={spotify.color}
+                      tv={tv}
+                    />
+                  )}
+                </>
+              }
             />
           )}
         </AnimatePresence>

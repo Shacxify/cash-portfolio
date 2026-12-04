@@ -104,6 +104,8 @@ type Props = {
   driftModes: DriftMode[];
   onMutedChange: (muted: boolean) => void;
   onDriftChange: (drift: DriftMode) => void;
+  /** Bump this to drift to the next channel now (used by drift with music). */
+  driftSignal?: number;
   onSurf: (step: 1 | -1) => void;
   onJump: (channel: number) => void;
   onClose: () => void;
@@ -129,6 +131,7 @@ export function ChannelView({
   driftModes,
   onMutedChange,
   onDriftChange,
+  driftSignal = 0,
   onSurf,
   onJump,
   onClose,
@@ -224,6 +227,15 @@ export function ChannelView({
     }, drift * 60_000);
     return () => window.clearTimeout(id);
   }, [drift, canSurf, onSurf, stream.slug]);
+
+  const lastSignal = useRef(driftSignal);
+  useEffect(() => {
+    if (driftSignal === lastSignal.current) return;
+    lastSignal.current = driftSignal;
+    if (!canSurf) return;
+    driftCut.current = true;
+    onSurf(1);
+  }, [driftSignal, canSurf, onSurf]);
 
   const toggleFullscreen = useCallback(() => {
     if (document.fullscreenElement) {
