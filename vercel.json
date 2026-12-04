@@ -1,6 +1,11 @@
 {
   "redirects": [
     {
+      "source": "/:p((?!earth)[Ee][Aa][Rr][Tt][Hh])",
+      "destination": "/earth",
+      "permanent": true
+    },
+    {
       "source": "/:p((?!MissionControl)[Mm][Ii][Ss][Ss][Ii][Oo][Nn][Cc][Oo][Nn][Tt][Rr][Oo][Ll])",
       "destination": "/MissionControl/",
       "permanent": true
