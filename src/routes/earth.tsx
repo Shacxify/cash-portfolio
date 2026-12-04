@@ -4,16 +4,18 @@ import { AnimatePresence, LayoutGroup, motion } from "framer-motion";
 import { Share2, Shuffle } from "lucide-react";
 import { Toaster, toast } from "sonner";
 import { AmbientBackdrop } from "@/components/earth/AmbientBackdrop";
-import { StreamCard } from "@/components/earth/StreamCard";
+import { WindowWall } from "@/components/earth/WindowWall";
 import { StreamPlayer } from "@/components/earth/StreamPlayer";
 import { streams, type Stream } from "@/data/streams";
+import { useSky } from "@/hooks/use-sky";
+import { lineup, setEarthState, useEarthState } from "@/lib/earth-store";
+import { SKY_LABEL } from "@/lib/sky";
 import { isPlayable, watchUrl } from "@/lib/stream-embed";
 
 const TITLE = "Earth, live";
 const DESCRIPTION =
   "Live cams to keep on in the background: the Monterey Bay Aquarium tanks and Bay Area highway cameras. Pick one and go fullscreen.";
 const URL = "https://cashjohnson.net/earth";
-const DEFAULT_GLOW = "#2F7FD1";
 const ALL = "All";
 
 export const Route = createFileRoute("/earth")({
@@ -38,7 +40,6 @@ export const Route = createFileRoute("/earth")({
 });
 
 const categories = [ALL, ...Array.from(new Set(streams.map((s) => s.category)))];
-const playable = streams.filter(isPlayable);
 
 type Env = { host: string; canPreview: boolean; liveThumbs: boolean };
 
@@ -71,16 +72,33 @@ function EarthPage() {
     return () => document.documentElement.classList.remove("dark");
   }, []);
 
-  const active = playable.find((s) => s.slug === activeSlug);
-  const visible = useMemo(
-    () => (filter === ALL ? streams : streams.filter((s) => s.category === filter)),
-    [filter],
+  const prefs = useEarthState();
+  const sky = useSky();
+
+  // Channel order: pinned streams first, then the rest, in the saved order.
+  const channels = useMemo(() => lineup(streams, prefs), [prefs]);
+  const channelOf = useCallback(
+    (slug: string) => channels.findIndex((s) => s.slug === slug) + 1,
+    [channels],
   );
-  // Left/right in the player walks the filtered list when the stream is in it.
+  const playable = useMemo(() => channels.filter(isPlayable), [channels]);
+  const active = playable.find((s) => s.slug === activeSlug);
+
+  // The wall leads with the last channel watched, as the large live window.
+  const visible = useMemo(() => {
+    const list = filter === ALL ? channels : channels.filter((s) => s.category === filter);
+    const lead = list.find((s) => s.slug === prefs.last && isPlayable(s));
+    return lead ? [lead, ...list.filter((s) => s !== lead)] : list;
+  }, [filter, channels, prefs.last]);
+  // Surfing walks the filtered list when the current stream is in it.
   const surfList = useMemo(() => {
-    const list = visible.filter(isPlayable);
+    const list = channels.filter((s) => isPlayable(s) && (filter === ALL || s.category === filter));
     return active && !list.includes(active) ? playable : list;
-  }, [visible, active]);
+  }, [channels, filter, active, playable]);
+
+  useEffect(() => {
+    if (active) setEarthState({ last: active.slug });
+  }, [active]);
 
   const open = useCallback(
     (stream: Stream, replace = false) => {
@@ -133,30 +151,15 @@ function EarthPage() {
     if (pool.length) open(pool[Math.floor(Math.random() * pool.length)]);
   };
 
-  // Arrow keys move between cards; Enter and Space are native button behavior.
-  const onGridKeyDown = (e: React.KeyboardEvent<HTMLUListElement>) => {
-    if (!["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"].includes(e.key)) return;
-    const cards = Array.from(e.currentTarget.querySelectorAll<HTMLElement>("[data-stream-card]"));
-    const i = cards.indexOf(document.activeElement as HTMLElement);
-    if (i < 0) return;
-    const columns = getComputedStyle(e.currentTarget).gridTemplateColumns.split(" ").length;
-    const step = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -columns, ArrowDown: columns }[e.key]!;
-    const target = cards[i + step];
-    if (target) {
-      e.preventDefault();
-      target.focus();
-    }
-  };
-
   const glowSlug = active?.slug ?? hovered;
-  const glow = streams.find((s) => s.slug === glowSlug)?.accent ?? DEFAULT_GLOW;
+  const glow = streams.find((s) => s.slug === glowSlug)?.accent ?? null;
 
   return (
     <div className="dark relative isolate min-h-screen bg-[#07090c] text-white">
-      <AmbientBackdrop color={glow} />
+      <AmbientBackdrop phase={sky?.phase ?? "night"} accent={glow} />
 
       <LayoutGroup>
-        <main className="relative z-10 mx-auto max-w-7xl px-5 pb-24 pt-8 sm:px-8 md:pt-12">
+        <main className="relative z-10 mx-auto max-w-[1500px] px-5 pb-24 pt-8 sm:px-8 md:pt-12">
           <Link
             to="/"
             className="text-xs font-medium uppercase tracking-[0.18em] text-white/50 transition-colors hover:text-white"
@@ -169,7 +172,8 @@ function EarthPage() {
               Earth, live.
             </h1>
             <p className="hero-rise mt-4 text-base leading-relaxed text-white/70 sm:text-lg">
-              The live cams I keep on while I study. Pick one, go fullscreen, and leave it running.
+              Windows onto the coast, live. Lean into one, go fullscreen, and leave it running while
+              you work.
             </p>
             <div className="hero-rise mt-7 flex flex-wrap items-center gap-3">
               <button
@@ -188,7 +192,10 @@ function EarthPage() {
                 <Share2 className="h-4 w-4" />
                 Share
               </button>
-              <span className="text-xs text-white/45">{streams.length} streams</span>
+              <span className="text-xs text-white/45">
+                {streams.length} windows
+                {sky && ` · Monterey ${sky.time}, ${SKY_LABEL[sky.phase]}`}
+              </span>
             </div>
           </header>
 
@@ -220,28 +227,20 @@ function EarthPage() {
             })}
           </nav>
 
-          <ul
-            onKeyDown={onGridKeyDown}
-            className="mt-6 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4"
-          >
-            <AnimatePresence mode="popLayout">
-              {visible.map((stream, i) => (
-                <StreamCard
-                  key={stream.slug}
-                  stream={stream}
-                  index={i}
-                  host={env.host}
-                  canPreview={env.canPreview && !active}
-                  liveThumbs={env.liveThumbs}
-                  previewing={preview === stream.slug && !active}
-                  active={active?.slug === stream.slug}
-                  onHover={setHovered}
-                  onPreview={setPreview}
-                  onOpen={open}
-                />
-              ))}
-            </AnimatePresence>
-          </ul>
+          <div className="mt-6">
+            <WindowWall
+              streams={visible}
+              channelOf={channelOf}
+              host={env.host}
+              canPreview={env.canPreview}
+              liveThumbs={env.liveThumbs}
+              preview={preview}
+              paused={Boolean(active)}
+              onHover={setHovered}
+              onPreview={setPreview}
+              onOpen={open}
+            />
+          </div>
 
           <p className="mt-10 hidden text-xs text-white/40 [@media(hover:hover)]:block">
             In the player: F for fullscreen, left and right arrows to switch streams, Esc to close.
