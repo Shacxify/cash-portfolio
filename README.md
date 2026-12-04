@@ -77,6 +77,7 @@ A portfolio that does three jobs at once:
 |---|---|
 | `/` | Hero, stats, featured work, skills, CV, contact |
 | `/projects` | Full project index |
+| `/earth` | Live stream hub: Monterey Bay Aquarium cams and Bay Area highway cameras, with an in-page player. Streams are listed in `src/data/streams.ts` |
 | `/blog/*` | Long-form posts: [`operations-and-project-management`](https://cashjohnson.net/blog/operations-and-project-management), [`operations-project-manager-role`](https://cashjohnson.net/blog/operations-project-manager-role), [`pm-vs-operations`](https://cashjohnson.net/blog/pm-vs-operations), [`how-to-document-sops`](https://cashjohnson.net/blog/how-to-document-sops) |
 | `/sitemap.xml` | Generated server route |
 | `/bikex` | BikeX team work board (static page in `public/bikex`) |
