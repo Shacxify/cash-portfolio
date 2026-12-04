@@ -4,11 +4,11 @@ import { AnimatePresence, LayoutGroup, motion } from "framer-motion";
 import { Share2, Shuffle } from "lucide-react";
 import { Toaster, toast } from "sonner";
 import { AmbientBackdrop } from "@/components/earth/AmbientBackdrop";
+import { ChannelView } from "@/components/earth/ChannelView";
 import { WindowWall } from "@/components/earth/WindowWall";
-import { StreamPlayer } from "@/components/earth/StreamPlayer";
 import { streams, type Stream } from "@/data/streams";
 import { useSky } from "@/hooks/use-sky";
-import { lineup, setEarthState, useEarthState } from "@/lib/earth-store";
+import { lineup, setEarthState, useEarthState, type DriftMode } from "@/lib/earth-store";
 import { SKY_LABEL } from "@/lib/sky";
 import { isPlayable, watchUrl } from "@/lib/stream-embed";
 
@@ -17,6 +17,7 @@ const DESCRIPTION =
   "Live cams to keep on in the background: the Monterey Bay Aquarium tanks and Bay Area highway cameras. Pick one and go fullscreen.";
 const URL = "https://cashjohnson.net/earth";
 const ALL = "All";
+const DRIFT_MODES: DriftMode[] = [0, 2, 5, 10];
 
 export const Route = createFileRoute("/earth")({
   validateSearch: (search: Record<string, unknown>): { s?: string } =>
@@ -124,8 +125,15 @@ function EarthPage() {
     },
     [active, surfList, open],
   );
-  const prev = useCallback(() => surf(-1), [surf]);
-  const next = useCallback(() => surf(1), [surf]);
+  const jump = useCallback(
+    (channel: number) => {
+      const target = channels[channel - 1];
+      if (target && isPlayable(target)) open(target, true);
+    },
+    [channels, open],
+  );
+  const setMuted = useCallback((muted: boolean) => setEarthState({ muted }), []);
+  const setDrift = useCallback((drift: DriftMode) => setEarthState({ drift }), []);
 
   const share = useCallback(async (stream?: Stream) => {
     const url = `${window.location.origin}/earth${stream ? `?s=${stream.slug}` : ""}`;
@@ -243,20 +251,29 @@ function EarthPage() {
           </div>
 
           <p className="mt-10 hidden text-xs text-white/40 [@media(hover:hover)]:block">
-            In the player: F for fullscreen, left and right arrows to switch streams, Esc to close.
+            In a channel: scroll or use the arrow keys to surf, type a channel number, F for
+            fullscreen, M for sound, D to drift, Esc to come back.
           </p>
         </main>
 
         <AnimatePresence>
           {active && (
-            <StreamPlayer
-              key="player"
+            <ChannelView
+              key="channel"
               stream={active}
+              channel={channelOf(active.slug)}
+              channelCount={channels.length}
               host={env.host}
               canSurf={surfList.length > 1}
+              tv={false}
+              muted={prefs.muted}
+              drift={prefs.drift === "music" ? 0 : prefs.drift}
+              driftModes={DRIFT_MODES}
+              onMutedChange={setMuted}
+              onDriftChange={setDrift}
+              onSurf={surf}
+              onJump={jump}
               onClose={close}
-              onPrev={prev}
-              onNext={next}
               onShare={share}
             />
           )}

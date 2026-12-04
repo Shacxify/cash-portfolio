@@ -6,6 +6,14 @@ import type { Stream } from "@/data/streams";
 
 export type DriftMode = 0 | 2 | 5 | 10 | "music";
 
+export const DRIFT_LABEL: Record<string, string> = {
+  0: "Drift off",
+  2: "Drift 2 min",
+  5: "Drift 5 min",
+  10: "Drift 10 min",
+  music: "Drift with music",
+};
+
 export type EarthState = {
   /** Slugs in the visitor's preferred order. Streams not listed keep data order. */
   order: string[];

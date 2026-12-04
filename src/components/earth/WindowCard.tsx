@@ -113,7 +113,7 @@ export function WindowCard({
   };
 
   const isHls = stream.platform === "hls";
-  const iframeSrc = playing && host ? embedUrl(stream, { preview: true, host }) : null;
+  const iframeSrc = playing && host ? embedUrl(stream, { mode: "preview", host }) : null;
   const wantsSnapshot = isHls && liveThumbs && inView && poster === null && !offline && !playing;
   const big = size !== "s";
 

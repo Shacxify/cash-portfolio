@@ -10,18 +10,28 @@ export function isPlayable(stream: Stream) {
  * (hls plays in a <video>, link opens externally). `host` is the page hostname,
  * which Twitch requires as its `parent` parameter.
  */
-export function embedUrl(stream: Stream, opts: { preview: boolean; host: string }): string | null {
+export function embedUrl(
+  stream: Stream,
+  opts: { mode: "preview" | "channel"; host: string },
+): string | null {
   if (stream.platform === "youtube") {
     const base = stream.videoId
       ? `https://www.youtube.com/embed/${stream.videoId}`
       : `https://www.youtube.com/embed/live_stream`;
+    // Both modes start muted (so autoplay is always allowed) and hide
+    // YouTube's own controls: the page draws its own. Channel mode also turns
+    // on the player API so the page can unmute it.
     const params = new URLSearchParams({
       autoplay: "1",
-      mute: opts.preview ? "1" : "0",
+      mute: "1",
       playsinline: "1",
       rel: "0",
-      controls: opts.preview ? "0" : "1",
+      controls: "0",
+      disablekb: "1",
+      fs: "0",
+      iv_load_policy: "3",
     });
+    if (opts.mode === "channel") params.set("enablejsapi", "1");
     if (!stream.videoId && stream.channelId) params.set("channel", stream.channelId);
     return `${base}?${params}`;
   }
@@ -29,8 +39,9 @@ export function embedUrl(stream: Stream, opts: { preview: boolean; host: string 
     const params = new URLSearchParams({
       channel: stream.channel,
       parent: opts.host,
-      muted: String(opts.preview),
+      muted: "true",
       autoplay: "true",
+      controls: "false",
     });
     return `https://player.twitch.tv/?${params}`;
   }
