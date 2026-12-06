@@ -457,6 +457,7 @@ export function ChannelView({
       aria-modal="true"
       aria-label={`Channel ${channel}: ${stream.title}`}
       tabIndex={-1}
+      onWheel={onWheel}
       className={`fixed inset-0 z-50 bg-black outline-none ${still ? "cursor-none" : ""}`}
       initial={{ opacity: 0 }}
       animate={{ opacity: 1 }}
@@ -494,7 +495,6 @@ export function ChannelView({
           <div
             data-gesture-layer
             className="absolute inset-0 z-10 touch-pan-y"
-            onWheel={onWheel}
             onPointerDown={(e) => {
               pointerStart.current = { x: e.clientX, y: e.clientY };
             }}
