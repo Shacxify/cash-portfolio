@@ -13,6 +13,12 @@ export type FocusTimer = {
   skip: () => void;
 };
 
+/** Minutes and seconds left, as m:ss. */
+export function focusClock(ms: number) {
+  const s = Math.ceil(ms / 1000);
+  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
+}
+
 /**
  * A focus and break cycle that repeats until stopped. `onPhase` fires each
  * time a new phase begins after the first, and with "focus" when stopped

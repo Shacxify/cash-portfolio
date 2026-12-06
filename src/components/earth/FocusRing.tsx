@@ -1,5 +1,5 @@
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
-import type { FocusTimer } from "@/hooks/use-focus-timer";
+import { focusClock, type FocusTimer } from "@/hooks/use-focus-timer";
 
 const PRESETS = [
   { focusMin: 25, breakMin: 5 },
@@ -7,12 +7,7 @@ const PRESETS = [
   { focusMin: 15, breakMin: 3 },
 ];
 
-function clock(ms: number) {
-  const s = Math.ceil(ms / 1000);
-  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
-}
-
-function Ring({ timer, size }: { timer: FocusTimer; size: number }) {
+export function FocusRing({ timer, size }: { timer: FocusTimer; size: number }) {
   const r = 9;
   const c = 2 * Math.PI * r;
   const left = timer.totalMs ? timer.remainingMs / timer.totalMs : 0;
@@ -43,12 +38,15 @@ function Ring({ timer, size }: { timer: FocusTimer; size: number }) {
   );
 }
 
-/** Focus timer button for the control bar, with its settings in a popover. */
+/** Focus timer settings in a popover, opened from a tools-menu row. */
 export function FocusControl({
   timer,
   settings,
   onSettings,
+  trigger,
 }: {
+  /** The button that opens the popover. */
+  trigger: React.ReactElement;
   timer: FocusTimer;
   settings: { focusMin: number; breakMin: number };
   onSettings: (settings: { focusMin: number; breakMin: number }) => void;
@@ -57,25 +55,13 @@ export function FocusControl({
     "h-9 rounded-full px-4 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white";
   return (
     <Popover>
-      <PopoverTrigger asChild>
-        <button
-          type="button"
-          data-focus-control
-          aria-label={
-            timer.running
-              ? `Focus timer: ${timer.phase}, ${clock(timer.remainingMs)} left`
-              : "Focus timer"
-          }
-          title="Focus timer"
-          className={`inline-flex h-10 items-center gap-2 rounded-full px-3 text-sm font-medium backdrop-blur transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white ${timer.running ? "bg-white text-black hover:bg-white/85" : "bg-white/10 text-white hover:bg-white/25"}`}
-        >
-          <Ring timer={timer} size={18} />
-          <span className="whitespace-nowrap text-xs tabular-nums">
-            {timer.running ? clock(timer.remainingMs) : "Focus"}
-          </span>
-        </button>
-      </PopoverTrigger>
-      <PopoverContent align="end" className="w-72 border-white/10 bg-neutral-950/95 text-white">
+      <PopoverTrigger asChild>{trigger}</PopoverTrigger>
+      <PopoverContent
+        side="left"
+        align="end"
+        sideOffset={12}
+        className="w-72 border-white/10 bg-neutral-950/95 text-white"
+      >
         <p className="text-sm font-semibold">
           {timer.running ? (timer.phase === "focus" ? "Focusing" : "On a break") : "Focus timer"}
         </p>
@@ -131,9 +117,9 @@ export function FocusAmbient({ timer, tv }: { timer: FocusTimer; tv: boolean }) 
       data-focus-ambient
       className={`flex items-center gap-2 pb-1 text-white/85 ${tv ? "text-xl" : "text-sm"}`}
     >
-      <Ring timer={timer} size={tv ? 34 : 22} />
+      <FocusRing timer={timer} size={tv ? 34 : 22} />
       <span className="tabular-nums">
-        {timer.phase === "focus" ? "Focus" : "Break"} {clock(timer.remainingMs)}
+        {timer.phase === "focus" ? "Focus" : "Break"} {focusClock(timer.remainingMs)}
       </span>
     </div>
   );

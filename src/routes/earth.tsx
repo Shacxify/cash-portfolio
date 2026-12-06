@@ -1,16 +1,19 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { AnimatePresence, LayoutGroup } from "framer-motion";
+import { ListOrdered, Tv } from "lucide-react";
 import { Toaster, toast } from "sonner";
 import { AmbientBackdrop } from "@/components/earth/AmbientBackdrop";
 import { ChannelView } from "@/components/earth/ChannelView";
-import { FocusAmbient, FocusControl } from "@/components/earth/FocusRing";
+import { FocusAmbient, FocusControl, FocusRing } from "@/components/earth/FocusRing";
 import { LineupTray } from "@/components/earth/LineupTray";
 import { QuickJump } from "@/components/earth/QuickJump";
 import { SendToTv } from "@/components/earth/SendToTv";
+import { StreamInfo } from "@/components/earth/StreamInfo";
+import { ToolRow } from "@/components/earth/ToolsMenu";
 import { TileField } from "@/components/earth/TileField";
 import { streams, type Stream } from "@/data/streams";
-import { useFocusTimer, type FocusPhase } from "@/hooks/use-focus-timer";
+import { focusClock, useFocusTimer, type FocusPhase } from "@/hooks/use-focus-timer";
 import { useSky } from "@/hooks/use-sky";
 import { chime } from "@/lib/chime";
 import { lineup, setEarthState, useEarthState, type DriftMode } from "@/lib/earth-store";
@@ -266,7 +269,9 @@ function EarthPage() {
               canSurf={surfList.length > 1}
               tv={tv}
               muted={prefs.muted}
-              drift={tv ? (tvDrift ?? 0) : prefs.drift === "music" ? 0 : prefs.drift}
+              drift={tv ? (tvDrift ?? 0) : DRIFT_MODES.includes(prefs.drift) ? prefs.drift : 0}
+              hud={prefs.hud}
+              onHudChange={(hud) => setEarthState({ hud })}
               driftModes={DRIFT_MODES}
               onMutedChange={setMuted}
               onDriftChange={setDrift}
@@ -274,15 +279,48 @@ function EarthPage() {
               onJump={jump}
               onClose={close}
               onShare={share}
-              hudExtras={
-                <>
-                  <FocusControl
-                    timer={timer}
-                    settings={prefs.timer}
-                    onSettings={(t) => setEarthState({ timer: t })}
-                  />
-                  <SendToTv stream={active} />
-                </>
+              tools={[
+                <ToolRow
+                  key="lineup"
+                  label="Lineup"
+                  icon={<ListOrdered className="h-4 w-4" />}
+                  onClick={() => setLineupOpen(true)}
+                />,
+                <SendToTv
+                  key="tv"
+                  stream={active}
+                  trigger={<ToolRow label="Send to TV" icon={<Tv className="h-4 w-4" />} />}
+                />,
+                <FocusControl
+                  key="focus"
+                  timer={timer}
+                  settings={prefs.timer}
+                  onSettings={(t) => setEarthState({ timer: t })}
+                  trigger={
+                    <ToolRow
+                      data-focus-control
+                      label={
+                        timer.running
+                          ? `${timer.phase === "focus" ? "Focus" : "Break"} ${focusClock(timer.remainingMs)}`
+                          : "Focus timer"
+                      }
+                      icon={<FocusRing timer={timer} size={18} />}
+                      active={timer.running}
+                    />
+                  }
+                />,
+              ]}
+              info={
+                <StreamInfo
+                  stream={active}
+                  channel={channelOf(active.slug)}
+                  onShare={() => share(active)}
+                  onBack={() =>
+                    document
+                      .querySelector("[data-channel-scroll]")
+                      ?.scrollTo({ top: 0, behavior: "smooth" })
+                  }
+                />
               }
               ambientExtras={<FocusAmbient timer={timer} tv={tv} />}
             />

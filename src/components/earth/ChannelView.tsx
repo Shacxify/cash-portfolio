@@ -1,10 +1,26 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { motion, useReducedMotion } from "framer-motion";
+import {
+  ArrowLeft,
+  ArrowRight,
+  ChevronDown,
+  ExternalLink,
+  Eye,
+  EyeOff,
+  LayoutGrid,
+  Maximize,
+  Minimize,
+  PictureInPicture2,
+  Share2,
+  Timer,
+  Volume2,
+  VolumeX,
+} from "lucide-react";
 import type { Stream } from "@/data/streams";
-import type { DriftMode } from "@/lib/earth-store";
-import { embedUrl } from "@/lib/stream-embed";
+import { DRIFT_LABEL, type DriftMode } from "@/lib/earth-store";
+import { embedUrl, watchLabel, watchUrl } from "@/lib/stream-embed";
 import { setYoutubeMuted } from "@/lib/youtube-control";
-import { ChannelHud } from "./ChannelHud";
+import { AmbientClock, ToolRow, ToolsMenu } from "./ToolsMenu";
 import { HlsVideo } from "./HlsVideo";
 
 const ease = [0.16, 1, 0.3, 1] as const;
@@ -96,28 +112,42 @@ type Props = {
   /** Page hostname, needed for Twitch embeds. Empty until mounted. */
   host: string;
   canSurf: boolean;
-  /** TV mode: no controls, larger type. */
+  /** TV mode: nothing but the stream and the clock until the screen is tapped. */
   tv: boolean;
   muted: boolean;
   drift: DriftMode;
-  /** Drift modes this session can offer, in cycle order. */
+  /** Drift modes on offer, in cycle order. */
   driftModes: DriftMode[];
+  /** Keep the clock and place label up while idle. */
+  hud: boolean;
   onMutedChange: (muted: boolean) => void;
   onDriftChange: (drift: DriftMode) => void;
-  /** Bump this to drift to the next channel now (used by drift with music). */
-  driftSignal?: number;
+  onHudChange: (hud: boolean) => void;
   onSurf: (step: 1 | -1) => void;
   onJump: (channel: number) => void;
   onClose: () => void;
   onShare: (stream: Stream) => void;
-  hudExtras?: React.ReactNode;
+  /** Extra rows for the tools menu (focus timer, send to TV, lineup). */
+  tools?: React.ReactNode;
+  /** Extra lines under the idle clock (focus ring). */
   ambientExtras?: React.ReactNode;
+  /** The info section, one scroll below the stream. */
+  info: React.ReactNode;
+};
+
+type PipWindow = Window & {
+  documentPictureInPicture?: {
+    window: Window | null;
+    requestWindow: (options: { width: number; height: number }) => Promise<Window>;
+  };
 };
 
 /**
- * The channel view: a stream filling the screen that behaves like a TV.
- * A transparent layer over the embed receives every scroll, swipe, tap and
- * key, so the page (not the embed) owns the controls.
+ * An expanded stream. The first screen is the stream at full frame; scrolling
+ * down reveals its info, scrolling sideways moves to the next stream, and Esc
+ * goes back to the tiles. A transparent layer over the embed receives every
+ * gesture, so the page (not the embed) owns the controls, which all live in
+ * one corner menu.
  */
 export function ChannelView({
   stream,
@@ -129,31 +159,38 @@ export function ChannelView({
   muted,
   drift,
   driftModes,
+  hud,
   onMutedChange,
   onDriftChange,
-  driftSignal = 0,
+  onHudChange,
   onSurf,
   onJump,
   onClose,
   onShare,
-  hudExtras,
+  tools,
   ambientExtras,
+  info,
 }: Props) {
   const reduce = useReducedMotion();
   const rootRef = useRef<HTMLDivElement>(null);
-  const closeRef = useRef<HTMLButtonElement>(null);
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const menuButtonRef = useRef<HTMLButtonElement>(null);
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const idleTimer = useRef<number | undefined>(undefined);
   const lastSurf = useRef(0);
   const wheelSum = useRef(0);
+  const lastWheel = useRef(0);
   const pointerStart = useRef<{ x: number; y: number } | null>(null);
   const driftCut = useRef(false);
   const digitTimer = useRef<number | undefined>(undefined);
 
   const [openSlug] = useState(stream.slug);
-  const [hudVisible, setHudVisible] = useState(!tv);
+  const [awake, setAwake] = useState(!tv);
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [inInfo, setInInfo] = useState(false);
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [canFullscreen, setCanFullscreen] = useState(false);
+  const [canPip, setCanPip] = useState(false);
   const [digits, setDigits] = useState("");
   const [flash, setFlash] = useState(0);
 
@@ -171,18 +208,18 @@ export function ChannelView({
     });
   }
 
-  // In TV mode only a tap or click brings the controls up.
+  // Any input wakes the controls; a few still seconds put them away again.
+  // In TV mode only a tap or click wakes them.
   const wake = useCallback(
     (tap = false) => {
       if (tv && !tap) return;
-      setHudVisible(true);
+      setAwake(true);
       window.clearTimeout(idleTimer.current);
-      idleTimer.current = window.setTimeout(() => setHudVisible(false), IDLE_MS);
+      idleTimer.current = window.setTimeout(() => setAwake(false), IDLE_MS);
     },
     [tv],
   );
 
-  // Mouse movement anywhere (including over menus) keeps the controls up.
   useEffect(() => {
     const onMove = (e: PointerEvent) => {
       if (e.pointerType === "mouse") wake();
@@ -202,7 +239,7 @@ export function ChannelView({
     [canSurf, onSurf],
   );
 
-  // On every channel change: static flicker (unless drifting), drop the old
+  // On every stream change: static flicker (unless drifting), drop the old
   // layer once the new one has faded in, and show the controls briefly.
   useEffect(() => {
     if (!driftCut.current) setFlash((n) => n + 1);
@@ -218,9 +255,9 @@ export function ChannelView({
 
   useEffect(() => () => window.clearTimeout(idleTimer.current), []);
 
-  // Drift: move to the next channel on a timer, with a slow crossfade.
+  // Drift: move to the next stream on a timer, with a slow crossfade.
   useEffect(() => {
-    if (typeof drift !== "number" || drift === 0 || !canSurf) return;
+    if (drift === 0 || !canSurf) return;
     const id = window.setTimeout(() => {
       driftCut.current = true;
       onSurf(1);
@@ -228,14 +265,13 @@ export function ChannelView({
     return () => window.clearTimeout(id);
   }, [drift, canSurf, onSurf, stream.slug]);
 
-  const lastSignal = useRef(driftSignal);
-  useEffect(() => {
-    if (driftSignal === lastSignal.current) return;
-    lastSignal.current = driftSignal;
-    if (!canSurf) return;
-    driftCut.current = true;
-    onSurf(1);
-  }, [driftSignal, canSurf, onSurf]);
+  const scrollToInfo = useCallback(
+    (toInfo: boolean) => {
+      const el = scrollRef.current;
+      el?.scrollTo({ top: toInfo ? el.clientHeight : 0, behavior: reduce ? "auto" : "smooth" });
+    },
+    [reduce],
+  );
 
   const toggleFullscreen = useCallback(() => {
     if (document.fullscreenElement) {
@@ -249,10 +285,43 @@ export function ChannelView({
     }
   }, []);
 
+  // Picture in Picture. A <video> uses the standard kind. An embed cannot, so
+  // it is opened in a small always-on-top window where the browser allows.
+  const embedPip = stream.platform !== "hls";
+  const pipSrc = host ? embedUrl(stream, { mode: "channel", host }) : null;
+  const togglePip = useCallback(async () => {
+    try {
+      if (!embedPip) {
+        if (document.pictureInPictureElement) await document.exitPictureInPicture();
+        else await videoRef.current?.requestPictureInPicture();
+        return;
+      }
+      const api = (window as PipWindow).documentPictureInPicture;
+      if (!api || !pipSrc) return;
+      if (api.window) return api.window.close();
+      const pip = await api.requestWindow({ width: 480, height: 270 });
+      pip.document.title = stream.title;
+      pip.document.body.style.cssText = "margin:0;background:#000;overflow:hidden";
+      const frame = pip.document.createElement("iframe");
+      frame.src = pipSrc.replace("controls=0", "controls=1");
+      frame.allow = "autoplay; encrypted-media";
+      frame.referrerPolicy = "strict-origin-when-cross-origin";
+      frame.style.cssText = "border:0;width:100vw;height:100vh;display:block";
+      pip.document.body.append(frame);
+    } catch {
+      // the browser refused (no user gesture, or not allowed here)
+    }
+  }, [embedPip, pipSrc, stream.title]);
+
   useEffect(() => {
     setCanFullscreen(
       document.fullscreenEnabled ||
         (stream.platform === "hls" && "webkitEnterFullscreen" in HTMLVideoElement.prototype),
+    );
+    setCanPip(
+      stream.platform === "hls"
+        ? Boolean(document.pictureInPictureEnabled)
+        : "documentPictureInPicture" in window,
     );
     const onChange = () => setIsFullscreen(Boolean(document.fullscreenElement));
     document.addEventListener("fullscreenchange", onChange);
@@ -267,22 +336,33 @@ export function ChannelView({
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.metaKey || e.ctrlKey || e.altKey) return;
-      // Keys typed into a menu or dialog opened over the channel are theirs.
+      // Keys typed into a dialog or popover opened over the stream are theirs.
       const target = e.target as HTMLElement | null;
       if (target && target !== document.body && !rootRef.current?.contains(target)) return;
       if (target?.closest("input, textarea, [contenteditable]")) return;
       wake();
       if (e.key === "Escape") {
-        if (!document.fullscreenElement) onClose();
-      } else if (e.key === "ArrowUp" || e.key === "ArrowLeft") {
+        if (menuOpen) {
+          setMenuOpen(false);
+          menuButtonRef.current?.focus();
+        } else if (!document.fullscreenElement) onClose();
+      } else if (e.key === "ArrowLeft") {
         e.preventDefault();
         surf(-1);
-      } else if (e.key === "ArrowDown" || e.key === "ArrowRight") {
+      } else if (e.key === "ArrowRight") {
         e.preventDefault();
         surf(1);
+      } else if (e.key === "ArrowDown") {
+        e.preventDefault();
+        scrollToInfo(true);
+      } else if (e.key === "ArrowUp") {
+        e.preventDefault();
+        scrollToInfo(false);
       } else if (e.key === "f" || e.key === "F") toggleFullscreen();
       else if (e.key === "m" || e.key === "M") onMutedChange(!muted);
       else if (e.key === "d" || e.key === "D") cycleDrift();
+      else if (e.key === "p" || e.key === "P") togglePip();
+      else if (e.key === "h" || e.key === "H") onHudChange(!hud);
       else if (/^[0-9]$/.test(e.key)) {
         // Type a channel number, like a TV remote.
         setDigits((d) => {
@@ -302,30 +382,46 @@ export function ChannelView({
   }, [
     channelCount,
     cycleDrift,
+    hud,
+    menuOpen,
     muted,
     onClose,
+    onHudChange,
     onJump,
     onMutedChange,
+    scrollToInfo,
     surf,
     toggleFullscreen,
+    togglePip,
     wake,
   ]);
 
-  // Lock page scroll and move focus into the view while it is open.
+  // Lock page scroll, stop sideways swipes from navigating back, and move
+  // focus into the view while it is open.
   useEffect(() => {
-    const previous = document.body.style.overflow;
+    const root = document.documentElement;
+    const previous = { overflow: document.body.style.overflow, x: root.style.overscrollBehaviorX };
     document.body.style.overflow = "hidden";
-    closeRef.current?.focus({ preventScroll: true });
+    root.style.overscrollBehaviorX = "none";
+    rootRef.current?.focus({ preventScroll: true });
     return () => {
-      document.body.style.overflow = previous;
+      document.body.style.overflow = previous.overflow;
+      root.style.overscrollBehaviorX = previous.x;
       window.clearTimeout(digitTimer.current);
       if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
     };
   }, []);
 
+  // Sideways scroll (trackpad, or Shift plus the wheel) changes stream.
+  // Vertical scroll is left to the page, which scrolls down to the info.
   const onWheel = (e: React.WheelEvent) => {
-    wheelSum.current += e.deltaY;
-    if (Math.abs(wheelSum.current) > 80) {
+    const sideways = e.shiftKey && !e.deltaX ? e.deltaY : e.deltaX;
+    if (Math.abs(sideways) <= Math.abs(e.shiftKey ? 0 : e.deltaY)) return;
+    // Count one continuous sideways push; a pause starts the count again.
+    if (e.timeStamp - lastWheel.current > 250) wheelSum.current = 0;
+    lastWheel.current = e.timeStamp;
+    wheelSum.current += sideways;
+    if (Math.abs(wheelSum.current) > 50) {
       surf(wheelSum.current > 0 ? 1 : -1);
       wheelSum.current = 0;
     }
@@ -337,18 +433,22 @@ export function ChannelView({
     if (!start) return;
     const dx = e.clientX - start.x;
     const dy = e.clientY - start.y;
-    if (Math.abs(dy) > 60 && Math.abs(dy) > Math.abs(dx)) {
-      surf(dy < 0 ? 1 : -1); // swipe up for the next channel
+    if (Math.abs(dx) > 60 && Math.abs(dx) > Math.abs(dy)) {
+      surf(dx < 0 ? 1 : -1); // swipe left for the next stream
     } else if (Math.abs(dx) < 10 && Math.abs(dy) < 10) {
-      // A tap toggles the controls.
-      if (hudVisible) {
+      // A tap closes the menu, or toggles the controls.
+      if (menuOpen) setMenuOpen(false);
+      else if (awake) {
         window.clearTimeout(idleTimer.current);
-        setHudVisible(false);
+        setAwake(false);
       } else wake(true);
     }
   };
 
   const layers = shown.previous ? [shown.previous, shown.current] : [shown.current];
+  // Controls stay up while the menu is open or the info is on screen.
+  const controls = awake || menuOpen || inInfo;
+  const still = !controls;
 
   return (
     <motion.div
@@ -356,82 +456,185 @@ export function ChannelView({
       role="dialog"
       aria-modal="true"
       aria-label={`Channel ${channel}: ${stream.title}`}
-      className={`fixed inset-0 z-50 bg-black ${hudVisible ? "" : "cursor-none"}`}
+      tabIndex={-1}
+      className={`fixed inset-0 z-50 bg-black outline-none ${still ? "cursor-none" : ""}`}
       initial={{ opacity: 0 }}
       animate={{ opacity: 1 }}
       exit={{ opacity: 0 }}
       transition={{ duration: 0.25 }}
     >
-      <motion.div
-        layoutId={reduce ? undefined : `stream-${openSlug}`}
-        transition={{ duration: 0.5, ease }}
-        className="absolute inset-0 overflow-hidden bg-black"
+      <div
+        ref={scrollRef}
+        data-channel-scroll
+        onScroll={(e) => setInInfo(e.currentTarget.scrollTop > e.currentTarget.clientHeight * 0.5)}
+        className="h-full snap-y snap-proximity overflow-y-auto overflow-x-hidden overscroll-contain [scrollbar-width:none]"
       >
-        {layers.map((s) => {
-          const front = s.slug === shown.current.slug;
-          return (
-            <StreamLayer
-              key={s.slug}
-              stream={s}
-              host={host}
-              muted={muted || !front}
-              fadeMs={shown.fadeMs}
-              videoRef={front ? videoRef : undefined}
+        <section className="relative h-[100dvh] snap-start overflow-hidden">
+          <motion.div
+            layoutId={reduce ? undefined : `stream-${openSlug}`}
+            transition={{ duration: 0.5, ease }}
+            className="absolute inset-0 overflow-hidden bg-black"
+          >
+            {layers.map((s) => {
+              const front = s.slug === shown.current.slug;
+              return (
+                <StreamLayer
+                  key={s.slug}
+                  stream={s}
+                  host={host}
+                  muted={muted || !front}
+                  fadeMs={shown.fadeMs}
+                  videoRef={front ? videoRef : undefined}
+                />
+              );
+            })}
+          </motion.div>
+
+          {/* Gesture layer: sits over the embed and receives all input. */}
+          <div
+            data-gesture-layer
+            className="absolute inset-0 z-10 touch-pan-y"
+            onWheel={onWheel}
+            onPointerDown={(e) => {
+              pointerStart.current = { x: e.clientX, y: e.clientY };
+            }}
+            onPointerUp={onPointerUp}
+            onPointerCancel={() => {
+              pointerStart.current = null;
+            }}
+          />
+
+          {/* TV static on a manual stream change */}
+          {flash > 0 && (
+            <div
+              key={flash}
+              aria-hidden
+              className="earth-static pointer-events-none absolute inset-0 z-20"
             />
-          );
-        })}
-      </motion.div>
+          )}
 
-      {/* Gesture layer: sits over the embed and receives all input. */}
-      <div
-        data-gesture-layer
-        className="absolute inset-0 z-10 touch-none"
-        onWheel={onWheel}
-        onPointerDown={(e) => {
-          pointerStart.current = { x: e.clientX, y: e.clientY };
-        }}
-        onPointerUp={onPointerUp}
-      />
+          {/* Name of the stream, while the controls are up */}
+          <div
+            data-channel-title
+            className={`pointer-events-none absolute left-0 top-0 z-20 p-4 transition-opacity duration-500 sm:p-6 ${controls && !tv ? "opacity-100" : "opacity-0"}`}
+            style={{ paddingTop: "max(1rem, env(safe-area-inset-top))" }}
+          >
+            <div className="rounded-2xl bg-black/60 px-4 py-2.5 backdrop-blur-md">
+              <p className="flex items-center gap-2 font-mono text-[11px] font-semibold uppercase tracking-[0.14em] text-white/70">
+                <span className="h-1.5 w-1.5 rounded-full bg-red-500" />
+                CH {digits ? digits.padStart(2, "-") : String(channel).padStart(2, "0")}
+              </p>
+              <p className="text-base font-semibold text-white">{stream.title}</p>
+              <p className="text-xs text-white/60">{stream.location}</p>
+            </div>
+          </div>
 
-      {/* TV static on a manual channel change */}
-      {flash > 0 && (
-        <div
-          key={flash}
-          aria-hidden
-          className="earth-static pointer-events-none absolute inset-0 z-20"
-        />
-      )}
+          {/* The HUD: what stays on screen when the viewer is completely still */}
+          <div
+            className={`transition-opacity duration-700 ${(hud || tv) && still ? "opacity-100" : "opacity-0"}`}
+          >
+            <AmbientClock stream={stream} tv={tv}>
+              {ambientExtras}
+            </AmbientClock>
+          </div>
 
-      {/* Channel number, top right, like a TV on-screen display */}
-      <div
-        key={`osd-${flash}-${digits}`}
-        aria-hidden
-        className="pointer-events-none absolute right-5 z-20 animate-out fade-out fill-mode-forwards font-mono text-4xl font-bold tabular-nums text-white delay-1000 duration-1000 [text-shadow:0_2px_12px_rgba(0,0,0,0.8)] sm:right-8 sm:text-6xl"
-        style={{ top: hudVisible && !tv ? "7.5rem" : "1.5rem" }}
-      >
-        {digits ? `${digits.padStart(2, "-")}` : String(channel).padStart(2, "0")}
+          <button
+            type="button"
+            data-info-hint
+            onClick={() => scrollToInfo(true)}
+            tabIndex={controls ? 0 : -1}
+            className={`absolute bottom-4 left-1/2 z-30 inline-flex h-10 -translate-x-1/2 items-center gap-1.5 rounded-full bg-black/60 pl-4 pr-3 text-sm font-medium text-white backdrop-blur-md transition-opacity duration-500 hover:bg-white hover:text-black focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white sm:bottom-6 ${controls && !tv ? "opacity-100" : "pointer-events-none opacity-0"}`}
+          >
+            About this stream
+            <ChevronDown className="h-4 w-4" />
+          </button>
+        </section>
+
+        <section className="snap-start">{info}</section>
       </div>
 
-      <ChannelHud
-        stream={stream}
-        channel={channel}
-        visible={hudVisible}
-        tv={tv}
-        muted={muted}
-        drift={drift}
-        canSurf={canSurf}
-        canFullscreen={canFullscreen}
-        isFullscreen={isFullscreen}
-        closeRef={closeRef}
-        onToggleMuted={() => onMutedChange(!muted)}
-        onCycleDrift={cycleDrift}
-        onSurf={surf}
-        onShare={() => onShare(stream)}
-        onToggleFullscreen={toggleFullscreen}
-        onClose={onClose}
-        extras={hudExtras}
-        ambientExtras={ambientExtras}
-      />
+      <ToolsMenu
+        visible={controls}
+        open={menuOpen}
+        onOpenChange={setMenuOpen}
+        buttonRef={menuButtonRef}
+      >
+        <ToolRow
+          label="Back to the tiles"
+          icon={<LayoutGrid className="h-4 w-4" />}
+          onClick={onClose}
+        />
+        <ToolRow
+          label={hud ? "HUD on" : "HUD off"}
+          icon={hud ? <Eye className="h-4 w-4" /> : <EyeOff className="h-4 w-4" />}
+          active={hud}
+          aria-pressed={hud}
+          title="Keep the clock on screen when you are still (H)"
+          onClick={() => onHudChange(!hud)}
+        />
+        <ToolRow
+          label={watchLabel(stream)}
+          icon={<ExternalLink className="h-4 w-4" />}
+          href={watchUrl(stream)}
+        />
+        <ToolRow
+          label="Share"
+          icon={<Share2 className="h-4 w-4" />}
+          onClick={() => onShare(stream)}
+        />
+        {tools}
+        {canSurf && (
+          <ToolRow
+            label={DRIFT_LABEL[String(drift)]}
+            icon={<Timer className="h-4 w-4" />}
+            active={drift !== 0}
+            title="Change stream on a timer (D)"
+            onClick={cycleDrift}
+          />
+        )}
+        {canPip && (
+          <ToolRow
+            label="Picture in Picture"
+            icon={<PictureInPicture2 className="h-4 w-4" />}
+            title="Picture in Picture (P)"
+            onClick={togglePip}
+          />
+        )}
+        {canFullscreen && (
+          <ToolRow
+            label={isFullscreen ? "Exit fullscreen" : "Fullscreen"}
+            icon={
+              isFullscreen ? <Minimize className="h-4 w-4" /> : <Maximize className="h-4 w-4" />
+            }
+            title="Fullscreen (F)"
+            onClick={toggleFullscreen}
+          />
+        )}
+        <ToolRow
+          label={muted ? "Sound off" : "Sound on"}
+          icon={muted ? <VolumeX className="h-4 w-4" /> : <Volume2 className="h-4 w-4" />}
+          active={!muted}
+          aria-pressed={!muted}
+          title="Stream sound (M)"
+          onClick={() => onMutedChange(!muted)}
+        />
+        {canSurf && (
+          <div className="flex gap-1.5">
+            <ToolRow
+              label="Previous"
+              icon={<ArrowLeft className="h-4 w-4" />}
+              title="Previous stream (left arrow)"
+              onClick={() => surf(-1)}
+            />
+            <ToolRow
+              label="Next"
+              icon={<ArrowRight className="h-4 w-4" />}
+              title="Next stream (right arrow)"
+              onClick={() => surf(1)}
+            />
+          </div>
+        )}
+      </ToolsMenu>
     </motion.div>
   );
 }

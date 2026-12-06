@@ -1,5 +1,6 @@
 // Streams shown on /earth. This is the only file to edit to add, remove, or
-// reorder streams. The grid, filters, player, and share links all read from it.
+// reorder streams. The tiles, player, and share links all read from it. The
+// write-up and map position for each stream live in stream-info.ts.
 //
 // Platforms:
 //   youtube  videoId (exact stream; changes if the channel restarts it) or

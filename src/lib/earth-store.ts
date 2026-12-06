@@ -4,14 +4,13 @@ import type { Stream } from "@/data/streams";
 // Per-device preferences for /earth, kept in localStorage: channel order,
 // pins, the last channel watched, drift and focus-timer settings.
 
-export type DriftMode = 0 | 2 | 5 | 10 | "music";
+export type DriftMode = 0 | 2 | 5 | 10;
 
 export const DRIFT_LABEL: Record<string, string> = {
   0: "Drift off",
   2: "Drift 2 min",
   5: "Drift 5 min",
   10: "Drift 10 min",
-  music: "Drift with music",
 };
 
 export type EarthState = {
@@ -22,8 +21,8 @@ export type EarthState = {
   drift: DriftMode;
   muted: boolean;
   timer: { focusMin: number; breakMin: number };
-  /** Spotify playlist assigned to a stream, keyed by slug. */
-  soundtracks: Record<string, { uri: string; name: string }>;
+  /** Keep the clock and place label on screen while idle. */
+  hud: boolean;
 };
 
 const KEY = "earth:v1";
@@ -34,7 +33,7 @@ const DEFAULTS: EarthState = {
   drift: 0,
   muted: true,
   timer: { focusMin: 25, breakMin: 5 },
-  soundtracks: {},
+  hud: true,
 };
 
 let state = DEFAULTS;

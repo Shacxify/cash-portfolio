@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react";
 import qrcode from "qrcode-generator";
-import { Check, Copy, Tv } from "lucide-react";
+import { Check, Copy } from "lucide-react";
 import {
   Dialog,
   DialogContent,
@@ -36,8 +36,8 @@ function QrCode({ value }: { value: string }) {
   );
 }
 
-/** Control-bar button that shows a QR code and link for this channel in TV mode. */
-export function SendToTv({ stream }: { stream: Stream }) {
+/** Dialog, opened from a tools-menu row, that shows a QR code and link for this channel in TV mode. */
+export function SendToTv({ stream, trigger }: { stream: Stream; trigger: React.ReactElement }) {
   const [drift, setDrift] = useState(false);
   const [copied, setCopied] = useState(false);
   const [origin, setOrigin] = useState("");
@@ -55,23 +55,14 @@ export function SendToTv({ stream }: { stream: Stream }) {
 
   return (
     <Dialog onOpenChange={(open) => open && setOrigin(window.location.origin)}>
-      <DialogTrigger asChild>
-        <button
-          type="button"
-          aria-label="Send to TV"
-          title="Send to TV"
-          className="inline-flex h-10 min-w-10 items-center justify-center rounded-full bg-white/10 px-3 text-white backdrop-blur transition-colors hover:bg-white/25 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
-        >
-          <Tv className="h-4 w-4" />
-        </button>
-      </DialogTrigger>
+      <DialogTrigger asChild>{trigger}</DialogTrigger>
       <DialogContent className="max-w-sm border-white/10 bg-neutral-950 text-white">
         <DialogHeader>
           <DialogTitle>Send to TV</DialogTitle>
           <DialogDescription className="text-white/60">
             Scan this with another device, or type the link into your TV's browser. It opens{" "}
-            {stream.title} in TV mode: no controls, a big clock, and the remote's arrow keys change
-            channel.
+            {stream.title} in TV mode: nothing on screen but the stream and a clock, and the
+            remote's arrow keys change channel.
           </DialogDescription>
         </DialogHeader>
         {origin && (

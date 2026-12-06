@@ -38,6 +38,29 @@ export function skyPhase(date: Date, lat = MONTEREY.lat, lon = MONTEREY.lon): Sk
   return now >= 0 ? "golden" : "dusk";
 }
 
+/**
+ * Sunrise and sunset for the solar day around `date` at a place, found by
+ * stepping through the day a minute at a time. Null where the sun does not
+ * cross the horizon that day.
+ */
+export function sunTimes(date: Date, lat: number, lon: number) {
+  const HORIZON = -0.833; // sun's upper edge on the horizon, with refraction
+  // Solar noon nearest to now, then look half a day either side of it.
+  const dayMs = 86_400_000;
+  const noonOffset = dayMs / 2 - (lon / 360) * dayMs;
+  const noon = Math.round((date.getTime() - noonOffset) / dayMs) * dayMs + noonOffset;
+  let sunrise: Date | null = null;
+  let sunset: Date | null = null;
+  let previous = sunElevation(new Date(noon - dayMs / 2), lat, lon);
+  for (let t = noon - dayMs / 2 + 60_000; t <= noon + dayMs / 2; t += 60_000) {
+    const now = sunElevation(new Date(t), lat, lon);
+    if (previous < HORIZON && now >= HORIZON) sunrise = new Date(t);
+    if (previous >= HORIZON && now < HORIZON) sunset = new Date(t);
+    previous = now;
+  }
+  return { sunrise, sunset };
+}
+
 export const SKY_LABEL: Record<SkyPhase, string> = {
   night: "night",
   dawn: "dawn",
