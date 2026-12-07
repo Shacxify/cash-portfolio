@@ -136,17 +136,26 @@ html.smooth-scroll { scroll-behavior: smooth; }
 /* /earth channel view: TV static between channels, and a slow wander for the
    ambient clock so it never sits on the same pixels. */
 @keyframes earth-static {
-  0%   { opacity: 0.85; background-position: 0 0; }
+  0%   { background-position: 0 0; }
   20%  { background-position: -37px 23px; }
-  40%  { opacity: 0.6; background-position: 19px -41px; }
+  40%  { background-position: 19px -41px; }
   60%  { background-position: -11px 17px; }
-  80%  { opacity: 0.3; background-position: 29px 7px; }
-  100% { opacity: 0; background-position: 0 0; }
+  80%  { background-position: 29px 7px; }
+  100% { background-position: 0 0; }
 }
 .earth-static {
   background-color: #111;
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 0 0 0 1.4 -0.2'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
-  animation: earth-static 0.42s steps(5) forwards;
+  animation: earth-static 0.42s steps(5) infinite;
+  /* Hidden until a stream change; it cuts in at once and fades out. */
+  opacity: 0;
+  visibility: hidden;
+  transition: opacity 0.35s ease-out, visibility 0s 0.35s;
+}
+.earth-static[data-static="on"] {
+  opacity: 0.85;
+  visibility: visible;
+  transition: none;
 }
 @keyframes earth-wander {
   0%   { transform: translate(0, 0); }
@@ -158,7 +167,7 @@ html.smooth-scroll { scroll-behavior: smooth; }
 .earth-wander { animation: earth-wander 300s ease-in-out infinite; }
 
 @media (prefers-reduced-motion: reduce) {
-  .earth-static { animation: none; opacity: 0; }
+  .earth-static { animation: none; display: none; }
   .earth-wander { animation: none; }
   html.smooth-scroll { scroll-behavior: auto; }
   .hero-rise,
