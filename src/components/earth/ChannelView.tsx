@@ -28,6 +28,8 @@ const IDLE_MS = 4000;
 const SURF_COOLDOWN_MS = 650;
 const DRIFT_FADE_MS = 2000;
 const SURF_FADE_MS = 350;
+// Longest the static stays up waiting for a stream that never reports a picture.
+const STATIC_MAX_MS = 8000;
 
 type WebkitVideo = HTMLVideoElement & { webkitEnterFullscreen?: () => void };
 
@@ -37,12 +39,18 @@ function StreamLayer({
   host,
   muted,
   fadeMs,
+  front,
+  onPicture,
   videoRef,
 }: {
   stream: Stream;
   host: string;
   muted: boolean;
   fadeMs: number;
+  /** This is the stream being watched, not the outgoing one underneath. */
+  front: boolean;
+  /** Called once this stream is the front one and has a picture. */
+  onPicture: (slug: string) => void;
   videoRef?: React.RefObject<HTMLVideoElement | null>;
 }) {
   const iframeRef = useRef<HTMLIFrameElement>(null);
@@ -55,6 +63,10 @@ function StreamLayer({
     const retry = setYoutubeMuted(iframeRef.current, muted);
     return () => window.clearTimeout(retry);
   }, [ready, muted, stream.platform]);
+
+  useEffect(() => {
+    if (ready && front) onPicture(stream.slug);
+  }, [ready, front, onPicture, stream.slug]);
 
   const src = host ? embedUrl(stream, { mode: "channel", host }) : null;
 
@@ -192,20 +204,26 @@ export function ChannelView({
   const [canFullscreen, setCanFullscreen] = useState(false);
   const [canPip, setCanPip] = useState(false);
   const [digits, setDigits] = useState("");
-  const [flash, setFlash] = useState(0);
+  // TV static covers a manual stream change until the new stream has a picture.
+  const [staticFor, setStaticFor] = useState<string | null>(stream.slug);
+  const [pictured, setPictured] = useState<string | null>(null);
 
-  // Keep the outgoing stream underneath while the incoming one fades in.
+  // On a drift, keep the outgoing stream underneath while the incoming one
+  // fades in. On a manual change the static covers the gap instead, so the
+  // old picture never shows again after the cut.
   const [shown, setShown] = useState<{ current: Stream; previous: Stream | null; fadeMs: number }>({
     current: stream,
     previous: null,
     fadeMs: SURF_FADE_MS,
   });
   if (shown.current.slug !== stream.slug) {
+    const crossfade = driftCut.current || Boolean(reduce);
     setShown({
       current: stream,
-      previous: shown.current,
+      previous: crossfade ? shown.current : null,
       fadeMs: driftCut.current ? DRIFT_FADE_MS : SURF_FADE_MS,
     });
+    setStaticFor(driftCut.current ? null : stream.slug);
   }
 
   // Any input wakes the controls; a few still seconds put them away again.
@@ -239,10 +257,9 @@ export function ChannelView({
     [canSurf, onSurf],
   );
 
-  // On every stream change: static flicker (unless drifting), drop the old
-  // layer once the new one has faded in, and show the controls briefly.
+  // On every stream change: drop the old layer once the new one has faded
+  // in, and show the controls briefly.
   useEffect(() => {
-    if (!driftCut.current) setFlash((n) => n + 1);
     const fade = driftCut.current ? DRIFT_FADE_MS : SURF_FADE_MS;
     driftCut.current = false;
     wake();
@@ -250,7 +267,11 @@ export function ChannelView({
       () => setShown((s) => (s.previous ? { ...s, previous: null } : s)),
       fade + 2500,
     );
-    return () => window.clearTimeout(id);
+    const giveUp = window.setTimeout(() => setStaticFor(null), STATIC_MAX_MS);
+    return () => {
+      window.clearTimeout(id);
+      window.clearTimeout(giveUp);
+    };
   }, [stream.slug, wake]);
 
   useEffect(() => () => window.clearTimeout(idleTimer.current), []);
@@ -449,6 +470,7 @@ export function ChannelView({
   // Controls stay up while the menu is open or the info is on screen.
   const controls = awake || menuOpen || inInfo;
   const still = !controls;
+  const tuning = !reduce && staticFor === shown.current.slug && pictured !== shown.current.slug;
 
   return (
     <motion.div
@@ -485,6 +507,8 @@ export function ChannelView({
                   host={host}
                   muted={muted || !front}
                   fadeMs={shown.fadeMs}
+                  front={front}
+                  onPicture={setPictured}
                   videoRef={front ? videoRef : undefined}
                 />
               );
@@ -504,14 +528,12 @@ export function ChannelView({
             }}
           />
 
-          {/* TV static on a manual stream change */}
-          {flash > 0 && (
-            <div
-              key={flash}
-              aria-hidden
-              className="earth-static pointer-events-none absolute inset-0 z-20"
-            />
-          )}
+          {/* TV static on a manual stream change, until the picture is in */}
+          <div
+            aria-hidden
+            data-static={tuning ? "on" : "off"}
+            className="earth-static pointer-events-none absolute inset-0 z-20"
+          />
 
           {/* Name of the stream, while the controls are up */}
           <div
