@@ -145,7 +145,7 @@ export function StreamInfo({
               <p className="flex items-center justify-between gap-3 px-5 py-3 text-xs text-white/50">
                 <span>
                   {info.lat.toFixed(3)}, {info.lon.toFixed(3)}
-                  {stream.platform === "hls" && " (approximate)"}
+                  {stream.category === "Highways" && " (approximate)"}
                 </span>
                 <a
                   href={`https://www.openstreetmap.org/?mlat=${info.lat}&mlon=${info.lon}#map=14/${info.lat}/${info.lon}`}
