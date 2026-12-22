@@ -329,10 +329,10 @@ export function CVSection() {
               <p>
                 I’ve also closed <strong>$200K+ in sponsorships</strong> at The Intern Ship and led
                 LinkedIn’s SJSU events for <strong>25,000+ attendees</strong>, so I’m just as
-                comfortable in front of customers as I am in the build. I’m finishing my{" "}
+                comfortable in front of customers as I am in the build. I hold a{" "}
                 <strong>
                   B.S. in Business Administration with a concentration in Management Information
-                  Systems at San José State University
+                  Systems from San José State University
                 </strong>
                 , and I’m looking for{" "}
                 <strong>strategy & operations, product, and AI deployment roles</strong> where AI
